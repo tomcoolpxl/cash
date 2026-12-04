@@ -96,6 +96,8 @@ pub mod terminal;
 // A terminal's settings as `stty` sees them, over the console's four modes.
 pub mod termios;
 pub mod text;
+// The setup's entry in Windows' list of installed apps, kept at the version installed.
+pub mod uninstall_entry;
 pub mod unix;
 pub mod userpath;
 #[cfg(any(test, feature = "pseudo-console"))]

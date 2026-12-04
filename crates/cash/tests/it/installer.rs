@@ -89,6 +89,7 @@ impl Install {
             .env("CASH_USER_ENVIRONMENT_KEY", &self.key)
             .env("CASH_CLASSES_KEY", self.classes())
             .env("CASH_FONTS_KEY", NO_FONTS)
+            .env("CASH_UNINSTALL_KEY", self.uninstall_key())
             .env_remove("CASH_UPDATE_API")
             .env_remove("CASH_UPDATE_DOWNLOAD")
             .stdin(Stdio::null());
@@ -112,6 +113,62 @@ impl Install {
     /// The key that stands for `Software\Classes`, under this install's test key.
     fn classes(&self) -> String {
         format!(r"{}\Classes", self.key_root)
+    }
+
+    /// The key that stands for the setup's entry in Windows' list of apps, under this
+    /// install's test key.
+    fn uninstall_key(&self) -> String {
+        format!(r"{}\Uninstall\cash_is1", self.key_root)
+    }
+
+    /// The setup's entry, as Inno Setup writes it: for `dir`, at `version`.
+    fn write_uninstall_entry(&self, dir: &Path, version: &str) {
+        let key = format!(r"HKCU\{}", self.uninstall_key());
+        let app_path = plain_spelling(dir);
+        let location = format!(r"{app_path}\");
+        for (name, kind, value) in [
+            ("Inno Setup: App Path", "REG_SZ", app_path.as_str()),
+            ("InstallLocation", "REG_SZ", location.as_str()),
+            ("DisplayName", "REG_SZ", "cash"),
+            ("DisplayVersion", "REG_SZ", version),
+            ("MajorVersion", "REG_DWORD", "1"),
+            ("VersionMinor", "REG_DWORD", "1"),
+        ] {
+            let out = Command::new("reg")
+                .args(["add", &key, "/v", name, "/t", kind, "/d", value, "/f"])
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{}", text(&out.stderr));
+        }
+    }
+
+    /// A value of the setup's entry as `reg query` prints it: a string as it is, a DWORD
+    /// in hex (`0x2`); None when there is no such value or no entry.
+    fn uninstall_value(&self, name: &str) -> Option<String> {
+        let key = format!(r"HKCU\{}", self.uninstall_key());
+        let out = Command::new("reg")
+            .args(["query", &key, "/v", name])
+            .stderr(Stdio::null())
+            .output()
+            .unwrap();
+        let stdout = text(&out.stdout);
+        let line = stdout
+            .lines()
+            .find(|line| line.trim_start().starts_with(name))?;
+        let rest = line.trim_start().strip_prefix(name)?.trim_start();
+        let (_kind, value) = rest.split_once(char::is_whitespace)?;
+        Some(value.trim().to_owned())
+    }
+
+    /// Whether the setup's entry exists at all.
+    fn uninstall_entry_exists(&self) -> bool {
+        Command::new("reg")
+            .args(["query", &format!(r"HKCU\{}", self.uninstall_key())])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
     }
 
     /// The command line of "Open cash here" on `class`, as `reg query` prints it.
@@ -210,6 +267,14 @@ fn plain(path: &Path) -> String {
         .or_else(|| text.strip_prefix(r"\??\"))
         .unwrap_or(&text);
     text.trim_end_matches('\\').to_lowercase()
+}
+
+/// `dir` resolved and without the `\\?\` prefix, its case kept: as the setup spells the
+/// install directory in its entry.
+fn plain_spelling(dir: &Path) -> String {
+    let real = std::fs::canonicalize(dir).unwrap();
+    let text = real.to_string_lossy().into_owned();
+    text.strip_prefix(r"\\?\").unwrap_or(&text).to_owned()
 }
 
 /// `path` as the installer spells it on the user PATH: its directory real, backslashes, no
@@ -794,6 +859,85 @@ fn update_check_compares_with_the_release_the_api_names() {
     );
 }
 
+/// The major and minor numbers of the cash under test, as `reg query` prints a DWORD.
+fn major_minor_hex() -> (String, String) {
+    let mut numbers = env!("CARGO_PKG_VERSION")
+        .split('.')
+        .map(|number| number.parse::<u32>().unwrap());
+    let major = numbers.next().unwrap();
+    let minor = numbers.next().unwrap();
+    (format!("{major:#x}"), format!("{minor:#x}"))
+}
+
+#[test]
+fn finish_writes_its_version_into_the_setups_entry_in_the_list_of_apps() {
+    let install = Install::new("app-list");
+    let exe = install.version("9.9.9");
+    // The setup wrote its own version; a later version is then finished in its place, as
+    // `cash --update` does.
+    install.write_uninstall_entry(&install.root, "1.1.0");
+
+    let out = install.finish(&exe, &[]);
+    let stdout = text(&out.stdout);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    let version = env!("CARGO_PKG_VERSION");
+    assert!(
+        stdout.contains(&format!("cash: Windows' list of apps: cash {version}\n")),
+        "{stdout}"
+    );
+    assert_eq!(
+        install.uninstall_value("DisplayVersion").as_deref(),
+        Some(version)
+    );
+    let (major, minor) = major_minor_hex();
+    for (name, number) in [
+        ("MajorVersion", &major),
+        ("MinorVersion", &minor),
+        ("VersionMajor", &major),
+        ("VersionMinor", &minor),
+    ] {
+        assert_eq!(
+            install.uninstall_value(name).as_ref(),
+            Some(number),
+            "{name}"
+        );
+    }
+    // The rest of the setup's entry is the setup's.
+    assert_eq!(
+        install.uninstall_value("DisplayName").as_deref(),
+        Some("cash")
+    );
+}
+
+#[test]
+fn finish_makes_no_entry_and_leaves_another_directorys_alone() {
+    let install = Install::new("app-list-other");
+    let exe = install.version("9.9.9");
+
+    // No setup, no entry: none is made.
+    let out = install.finish(&exe, &["--quiet"]);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stderr), "");
+    assert!(!install.uninstall_entry_exists());
+
+    // An entry for an install in another directory is that install's.
+    let other = install.dir.join("elsewhere");
+    std::fs::create_dir_all(&other).unwrap();
+    install.write_uninstall_entry(&other, "1.1.0");
+    let out = install.finish(&exe, &[]);
+    let stdout = text(&out.stdout);
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert!(!stdout.contains("list of apps"), "{stdout}");
+    assert_eq!(
+        install.uninstall_value("DisplayVersion").as_deref(),
+        Some("1.1.0")
+    );
+    assert_eq!(
+        install.uninstall_value("MajorVersion").as_deref(),
+        Some("0x1")
+    );
+}
+
 #[test]
 fn update_fetches_verifies_unpacks_and_finishes_a_release() {
     let install = Install::new("update");
@@ -804,6 +948,8 @@ fn update_fetches_verifies_unpacks_and_finishes_a_release() {
             .status
             .success()
     );
+    // Installed by the setup, which wrote its version into Windows' list of apps.
+    install.write_uninstall_entry(&install.root, "9.9.9");
 
     // A release, as the workflow attaches it: the zip and its `.sha256`.
     let release = install.dir.join("release");
@@ -894,6 +1040,12 @@ fn update_fetches_verifies_unpacks_and_finishes_a_release() {
     );
     assert!(install.root.join("9.9.10").join("cash.exe").is_file());
     assert!(install.root.join("9.9.10").join("README.md").is_file());
+    // The list of apps names the version the update installed: the new exe's own, which
+    // here is the cash under test standing in for 9.9.10.
+    assert_eq!(
+        install.uninstall_value("DisplayVersion").as_deref(),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
     assert_eq!(
         install.current_target().as_deref(),
         Some(entry(&install.root.join("9.9.10")).as_str())

@@ -443,14 +443,6 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
 
 ## Found along the way
 
-- **`cash --update` leaves the installer's version in Windows' list of apps**
-  (2026-12-04, while checking the winget listing): the setup writes `DisplayVersion` into
-  its uninstall key (`HKCU\...\Uninstall\{B7E3A0C4-5D2F-4F4B-9E8A-7C1D2B3E4F50}_is1`),
-  and `cash --update` installs the next version from the zip without touching it. So
-  Settings > Apps and `winget list` keep the old version, and `winget upgrade` offers a
-  version that is already there and runs its setup over it. Fix: `cash --update` writes
-  the new version into that key when the key exists. Small.
-
 - **cash's awk has none of gawk's extensions that 146 of gawk's own tests use**
   (2026-10-31, gawk's test suite as a corpus case, docs/DONE.md): typeof, `@/regex/`
   constants, `@f()` indirect calls, namespaces, `@include`, `|&` coprocesses, patsplit,

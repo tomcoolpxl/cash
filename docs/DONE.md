@@ -3692,4 +3692,18 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   (microsoft/winget-pkgs pull request 447760). `winget show tomcoolpxl.cash` finds 2.5.3;
   the README and `help installing` name `winget install tomcoolpxl.cash`. The first-start
   offer does not come up after all: winget runs the setup, and only a cash run from the
-  zip makes the offer.
+  zip makes the offer. Each later release gets its winget pull request from
+  `scripts/winget-pr.py`, run by the session that releases (the user's pick, 2026-12-04;
+  docs/RELEASING.md, step 8).
+- **`cash --update` leaves the installer's version in Windows' list of apps**
+  (2026-12-04, while checking the winget listing; the user: fix it now): the setup writes
+  `DisplayVersion` into its uninstall key
+  (`HKCU\...\Uninstall\{B7E3A0C4-5D2F-4F4B-9E8A-7C1D2B3E4F50}_is1`), and `cash --update`
+  installs the next version from the zip without touching it. So Settings > Apps and
+  `winget list` kept the old version, and `winget upgrade` offered a version that was
+  already there and ran its setup over it. Fixed in 2.5.4: the finishing step of each
+  version (`--install-finish`, which the setup and `cash --update` both run) writes its
+  own version into the setup's entry, `DisplayVersion` and the major and minor numbers
+  in the four DWORDs Inno Setup writes, when the entry is there and names this install's
+  directory; it makes no entry and leaves another directory's alone. As the new version
+  writes it, an update from 2.5.3 already gets it right.
