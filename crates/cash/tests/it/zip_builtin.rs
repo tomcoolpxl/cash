@@ -91,10 +91,14 @@ fn windows_and_cash_read_each_others_archives() {
          unzip -tq p.zip; unzip -p p.zip src/sub/b.txt",
     );
     assert_eq!(out.code, 0, "{}", out.stderr);
+    // The last command's status is the run's, so a step that failed before it shows
+    // only in what it wrote to stderr.
     assert_eq!(
         out.stdout,
         "hello\nworld\nsame\nNo errors detected in compressed data of w.zip.\nworld\nhello\n\
-         No errors detected in compressed data of p.zip.\nworld"
+         No errors detected in compressed data of p.zip.\nworld",
+        "stderr: {}",
+        out.stderr
     );
 }
 
