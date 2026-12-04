@@ -211,6 +211,7 @@ fn help_topics_lists_every_topic_and_each_one_opens() {
         "installing",
         "tools",
         "vars",
+        "agents",
         "differences",
     ] {
         assert!(cash_man::manual().topic(name).is_some(), "no topic {name}");

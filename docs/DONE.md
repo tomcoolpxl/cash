@@ -3727,3 +3727,12 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   the same arguments too; the released 2.5.3 the same), so CreateProcess said "Access is
   denied". Defender's log showed only command lines blocked, no file removed. The test
   now builds the pipeline in cash and runs it with `eval`, still 135 stages at once.
+- **AI agents called cash in ways that broke quoting and paths** (the user, 2026-12-04):
+  done 2026-12-04. An agent's shell tool (Git Bash in Claude Code) read
+  `cash -c "..."` first and put its own `$x`, `$?` and backticks in; unquoted
+  `C:\...` paths in `-c` lines became `C:...` as in Bash, since `winpaths` is the
+  prompt's; and `/c/...` reached Windows programs as written. Probed from Git Bash,
+  PowerShell 7.6, Windows PowerShell 5.1 (which breaks an argument at an inner double
+  quote) and cmd (no single quotes). A new topic, `cash help agents`, gives the rules
+  written for an agent, as a file an instructions file can include; the README says
+  the same in short, and `paths` points to it.

@@ -179,6 +179,7 @@ or cmd.
 cash help sed               # a builtin's page: Windows notes, then its own options
 cash help topics            # paths, crlf, elevation, job-control, keys, config, vars, ...
 cash help differences       # where cash knowingly differs from Bash, and why
+cash help agents            # how an AI agent or another shell should call cash
 cash help search CRLF       # every page and topic that mentions it
 man sed                     # the page in a browser; links, search, the arrows
 ```
@@ -188,6 +189,21 @@ A command typed at the prompt that is not installed gets the package to install 
 Run `cash doctor` to see what this machine has: it reports what cash would run, names
 missing tools, BusyBox applets masquerading as fuller implementations, DOS `find` and
 `sort` winning over the Unix ones, and Store aliases whose app is not installed.
+
+## From AI agents and other shells
+
+An AI agent, or any shell that starts cash with a command line, reads that line before
+cash does. In double quotes it puts in its own values first: from Git Bash (Claude
+Code's shell tool on Windows) or PowerShell, `cash -c "x=1; echo $x"` echoes the
+caller's `$x`, not `1`. And a `-c` line is a script, where a backslash is Bash's escape
+character: an unquoted `cd C:\Users\me` becomes `cd C:Usersme`.
+
+So: write the commands to a file and run `cash file.sh`, or use single quotes,
+`cash -c 'x=1; echo $x'`; spell paths `C:/Users/me`; and hand a Windows program `C:/...`,
+never `/c/...`. Quoting differs from cmd and Windows PowerShell 5.1 again.
+`cash help agents` gives the rules, written for an agent to follow;
+[its file](crates/cash-man/topics/agents.md) can be included in an agent's instructions,
+such as a `CLAUDE.md` or `AGENTS.md`.
 
 ## Userland
 

@@ -1,7 +1,7 @@
 ---
 title: Paths: C:/ vs /c/ vs C:\
 summary: How cash spells paths, which spellings it accepts, and why `$PATH` is different.
-see: winpath cd pwd ln vars
+see: winpath cd pwd ln vars agents
 ---
 ## The short version
 
@@ -101,6 +101,9 @@ that exists (or holds a wildcard) and the word Bash would make of it names nothi
 file `ab` beside it, `a\b` still means `ab`, as in Bash, and so does a word that names
 nothing either way. `shopt -u winpaths` turns it off. Tab completes a path in the
 spelling it was typed in, backslashes included: `dist\win` to `dist\windows\`.
+
+A `cash -c '...'` line typed in another shell, or run by an AI agent, is a script too,
+and that shell reads it before cash does: `cash help agents` says how to quote it.
 
 ## Network paths
 
