@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::Path;
 use std::time::SystemTime;
 
-use chrono::{DateTime, FixedOffset, Offset as _, Utc};
+use cash_win32::zone::Zone;
 use unicode_width::UnicodeWidthStr;
 
 /// Replace tabs by spaces in the input line.
@@ -59,78 +59,20 @@ pub fn do_write_line(
     }
 }
 
-/// The zone a time stamp is shown in: what an exported `TZ` names, as GNU diff shows
-/// the file's time in the zone `TZ` names, else Windows' own zone (cash).
-enum Zone {
-    Local,
-    Named(chrono_tz::Tz),
-    Fixed(FixedOffset),
-}
-
-impl Zone {
-    /// The zone `TZ` names: an IANA name (`Europe/Brussels`, `UTC`), a POSIX
-    /// `NAME[+-]h[:mm]` (`JST-9`, `UTC0`; west of Greenwich positive, a daylight part
-    /// after it not followed), or UTC for anything else, as in Bash. Unset: the
-    /// machine's zone.
-    fn from_env() -> Self {
-        let Some(tz) = std::env::var_os("TZ") else {
-            return Self::Local;
-        };
-        let tz = tz.to_string_lossy();
-        let tz = tz.strip_prefix(':').unwrap_or(&tz);
-        if let Ok(named) = tz.parse::<chrono_tz::Tz>() {
-            return Self::Named(named);
-        }
-        Self::Fixed(posix_offset(tz).unwrap_or_else(|| Utc.fix()))
-    }
-
-    fn format(&self, when: DateTime<Utc>) -> String {
-        const FORMAT: &str = "%Y-%m-%d %H:%M:%S%.9f %z";
-        match self {
-            Self::Local => when
-                .with_timezone(&chrono::Local)
-                .format(FORMAT)
-                .to_string(),
-            Self::Named(zone) => when.with_timezone(zone).format(FORMAT).to_string(),
-            Self::Fixed(offset) => when.with_timezone(offset).format(FORMAT).to_string(),
-        }
-    }
-}
-
-/// A POSIX `TZ` of a name of three or more letters and an offset: `JST-9`, `UTC0`,
-/// `CET-1CEST` (its daylight part not followed).
-fn posix_offset(tz: &str) -> Option<FixedOffset> {
-    let name_end = tz
-        .find(|c: char| !c.is_ascii_alphabetic())
-        .unwrap_or(tz.len());
-    let (name, rest) = tz.split_at_checked(name_end)?;
-    if name.len() < 3 {
-        return None;
-    }
-    let (sign, rest) = match rest.as_bytes().first() {
-        Some(b'-') => (-1, rest.get(1..)?),
-        Some(b'+') => (1, rest.get(1..)?),
-        _ => (1, rest),
-    };
-    let digits_end = rest
-        .find(|c: char| !c.is_ascii_digit() && c != ':')
-        .unwrap_or(rest.len());
-    let mut parts = rest.get(..digits_end)?.split(':');
-    let mut seconds = 0i32;
-    for (unit, part) in [3600, 60, 1].into_iter().zip(parts.by_ref()) {
-        seconds += unit * part.parse::<i32>().ok()?;
-    }
-    if parts.next().is_some() || seconds > 24 * 3600 {
-        return None;
-    }
-    // POSIX counts west positive; chrono counts east positive.
-    FixedOffset::east_opt(-sign * seconds)
-}
-
-/// `when` as a `---`/`+++` header shows it: `2024-01-02 03:04:05.000000000 +0000`.
+/// `when` as a `---`/`+++` header shows it, `2024-01-02 03:04:05.000000000 +0000`: in the
+/// zone an exported `TZ` names, as GNU diff shows a file's time, else Windows' own (cash).
 #[must_use]
 pub fn format_time(when: SystemTime) -> String {
-    Zone::from_env().format(DateTime::<Utc>::from(when))
+    let tz = std::env::var_os("TZ").map(|tz| tz.to_string_lossy().into_owned());
+    header_time(&Zone::from_tz(tz.as_deref()), when)
+}
+
+/// `when` in `zone`, as a header shows it.
+fn header_time(zone: &Zone, when: SystemTime) -> String {
+    jiff::Timestamp::try_from(when).map_or_else(
+        |_| String::new(),
+        |when| zone.format_gnu(when, "%Y-%m-%d %H:%M:%S.%N %z"),
+    )
 }
 
 /// The file opened for `name`, spelled as cash reads it: `/c/x` is `C:/x` (D3), as an MSYS
@@ -291,20 +233,33 @@ mod tests {
         use super::*;
 
         #[test]
-        fn posix_offsets() {
-            assert_eq!(posix_offset("UTC0"), FixedOffset::east_opt(0));
-            assert_eq!(posix_offset("JST-9"), FixedOffset::east_opt(9 * 3600));
-            assert_eq!(posix_offset("EST5"), FixedOffset::east_opt(-5 * 3600));
-            assert_eq!(posix_offset("CET-1CEST"), FixedOffset::east_opt(3600));
-            assert_eq!(posix_offset("X1"), None);
-        }
-
-        #[test]
-        fn the_epoch_in_a_named_zone() {
-            let zone = Zone::Named(chrono_tz::Europe::Brussels);
+        fn headers_show_the_time_in_the_zone_tz_names() {
+            let at = |seconds| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(seconds);
+            let header = |tz: &str, when| header_time(&Zone::from_tz(Some(tz)), when);
             assert_eq!(
-                zone.format(DateTime::<Utc>::from(SystemTime::UNIX_EPOCH)),
+                header("Europe/Brussels", SystemTime::UNIX_EPOCH),
                 "1970-01-01 01:00:00.000000000 +0100"
+            );
+            assert_eq!(
+                header("UTC0", at(1_700_000_000)),
+                "2023-11-14 22:13:20.000000000 +0000"
+            );
+            assert_eq!(
+                header("JST-9", at(1_700_000_000)),
+                "2023-11-15 07:13:20.000000000 +0900"
+            );
+            assert_eq!(
+                header("EST5", at(1_700_000_000)),
+                "2023-11-14 17:13:20.000000000 -0500"
+            );
+            // A daylight part is followed, by the United States' rules without its own.
+            assert_eq!(
+                header("CET-1CEST", at(1_720_000_000)),
+                "2024-07-03 11:46:40.000000000 +0200"
+            );
+            assert_eq!(
+                header("X1", at(1_700_000_000)),
+                "2023-11-14 22:13:20.000000000 +0000"
             );
         }
     }

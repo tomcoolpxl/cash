@@ -1,4 +1,3 @@
-use chrono::Utc;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{fmt::Display, time::Duration};
 
@@ -72,7 +71,7 @@ pub struct HistoryItem<ExtraInfo: HistoryItemExtraInfo = IgnoreAllExtraInfo> {
     /// primary key, unique across one history
     pub id: Option<HistoryItemId>,
     /// date-time when this command was started
-    pub start_timestamp: Option<chrono::DateTime<Utc>>,
+    pub start_timestamp: Option<jiff::Timestamp>,
     /// the full command line as text
     pub command_line: String,
     /// a unique id for one shell session.

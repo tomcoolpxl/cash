@@ -1371,26 +1371,29 @@ pub(super) fn member_seconds(
     if member.meta.family == ArchiveFamily::Rar50Plus {
         return Some(i64::from(time));
     }
-    let date = chrono::NaiveDate::from_ymd_opt(
-        i32::try_from((time >> 25) + 1980).ok()?,
+    let wall = cash_core::timefmt::wall_time(
+        i64::from((time >> 25) + 1980),
         (time >> 21) & 0xF,
         (time >> 16) & 0x1F,
+        (time >> 11) & 0x1F,
+        (time >> 5) & 0x3F,
+        (time & 0x1F) * 2,
     )?;
-    let wall = date.and_hms_opt((time >> 11) & 0x1F, (time >> 5) & 0x3F, (time & 0x1F) * 2)?;
     zone.local_to_unix(wall)
 }
 
-/// A system time as MS-DOS's, on the zone's wall clock.
+/// A system time as MS-DOS's, on the zone's wall clock; 1980's first second for one
+/// before it.
 fn dos_time(zone: &cash_core::timefmt::Zone, time: SystemTime) -> u32 {
-    use chrono::{Datelike, Timelike};
-    let local = zone.to_local(chrono::DateTime::<chrono::Utc>::from(time));
+    let local = zone.to_local(jiff::Timestamp::try_from(time).unwrap_or_default());
+    let field = |value: i8| u32::from(value.unsigned_abs());
     let year = u32::try_from(local.year() - 1980).unwrap_or(0).min(127);
     (year << 25)
-        | (local.month() << 21)
-        | (local.day() << 16)
-        | (local.hour() << 11)
-        | (local.minute() << 5)
-        | (local.second() / 2)
+        | (field(local.month()) << 21)
+        | (field(local.day()) << 16)
+        | (field(local.hour()) << 11)
+        | (field(local.minute()) << 5)
+        | (field(local.second()) / 2)
 }
 
 /// The writer's working memory, half the machine's.
@@ -2546,12 +2549,14 @@ fn parse_date<SE: cash_core::ShellExtensions>(rar: &Rar<'_, SE>, text: &str) -> 
             .and_then(|d| d.parse().ok())
             .unwrap_or(default)
     };
-    let date = chrono::NaiveDate::from_ymd_opt(
-        i32::try_from(field(0, 4, 1970)).ok()?,
+    let wall = cash_core::timefmt::wall_time(
+        i64::from(field(0, 4, 1970)),
         field(4, 2, 1),
         field(6, 2, 1),
+        field(8, 2, 0),
+        field(10, 2, 0),
+        field(12, 2, 0),
     )?;
-    let wall = date.and_hms_opt(field(8, 2, 0), field(10, 2, 0), field(12, 2, 0))?;
     let seconds = rar.zone.local_to_unix(wall)?;
     if seconds >= 0 {
         SystemTime::UNIX_EPOCH.checked_add(std::time::Duration::from_secs(seconds.unsigned_abs()))

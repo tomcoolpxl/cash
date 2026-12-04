@@ -22,6 +22,8 @@ pseudo-console = ["dep:vte"]
 [dependencies]
 # How many columns a character takes on the screen, to take it back off (conin.rs).
 unicode-width = { workspace = true }
+# `zone`: times in the zone `TZ` names, from the time zone database it carries.
+jiff = { workspace = true }
 vte = { version = "0.15", optional = true }
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",

@@ -359,7 +359,7 @@ fn run_to_code<SE: cash_core::ShellExtensions>(
     }
     let env = Env {
         context,
-        zone: Zone::of_shell(context.shell),
+        zone: cash_core::timefmt::zone_of_shell(context.shell),
     };
     let started = options.show_time.then(Started::now);
     let result = dispatch(&options, &env, console);

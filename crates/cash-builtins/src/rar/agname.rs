@@ -11,7 +11,12 @@
 //! characters a name cannot hold become `_`. A leading `+` puts the date before the
 //! name. The date goes before the name's extension.
 
-use chrono::{Datelike as _, NaiveDateTime, Timelike as _};
+use jiff::civil::DateTime as NaiveDateTime;
+
+/// A field of a date, as the number it shows.
+fn n(value: impl Into<i32>) -> u32 {
+    value.into().unsigned_abs()
+}
 
 /// The format without one given: the year to the second.
 pub(super) const DEFAULT_FORMAT: &str = "YYYYMMDDHHMMSS";
@@ -97,29 +102,29 @@ fn stamp(format: &str, now: NaiveDateTime, number: u32) -> String {
             .take_while(|other| other.eq_ignore_ascii_case(&c))
             .count();
         let field = match letter {
-            'y' => Some(digits(now.year().unsigned_abs(), 4, run)),
+            'y' => Some(digits(n(now.year()), 4, run)),
             'm' if after_hours => {
                 let taken = run.min(2 - minutes_given);
                 minutes_given += taken;
-                Some(digits(now.minute(), 2, taken))
+                Some(digits(n(now.minute()), 2, taken))
             }
-            'm' if run >= 3 => Some(left(MONTHS[now.month0() as usize], run)),
-            'm' => Some(digits(now.month(), 2, run)),
-            'o' => Some(left(MONTHS[now.month0() as usize], run)),
+            'm' if run >= 3 => Some(left(MONTHS[n(now.month()) as usize - 1], run)),
+            'm' => Some(digits(n(now.month()), 2, run)),
+            'o' => Some(left(MONTHS[n(now.month()) as usize - 1], run)),
             'w' => Some(digits(week(now), 2, run)),
-            'a' => Some(digits(now.weekday().number_from_monday(), 1, run)),
+            'a' => Some(digits(n(now.weekday().to_monday_one_offset()), 1, run)),
             'k' => Some(left(
-                DAYS[now.weekday().num_days_from_monday() as usize],
+                DAYS[n(now.weekday().to_monday_zero_offset()) as usize],
                 run,
             )),
-            'd' => Some(digits(now.day(), 2, run)),
-            'e' => Some(digits(now.ordinal(), 3, run)),
+            'd' => Some(digits(n(now.day()), 2, run)),
+            'e' => Some(digits(n(now.day_of_year()), 3, run)),
             'h' => {
                 after_hours = true;
-                Some(digits(now.hour(), 2, run))
+                Some(digits(n(now.hour()), 2, run))
             }
-            'i' => Some(digits(now.minute(), 2, run)),
-            's' => Some(digits(now.second(), 2, run)),
+            'i' => Some(digits(n(now.minute()), 2, run)),
+            's' => Some(digits(n(now.second()), 2, run)),
             'n' => Some(digits(number, run.max(1), run)),
             _ => None,
         };
@@ -178,8 +183,8 @@ fn left(name: &str, run: usize) -> String {
 /// The week of the year, weeks starting on Monday, the one with the first of January
 /// the first.
 fn week(now: NaiveDateTime) -> u32 {
-    let first = now.date().with_ordinal(1).unwrap_or_else(|| now.date());
-    (now.ordinal0() + first.weekday().num_days_from_monday()) / 7 + 1
+    let first = now.date().first_of_year();
+    (n(now.day_of_year()) - 1 + n(first.weekday().to_monday_zero_offset())) / 7 + 1
 }
 
 #[cfg(test)]
@@ -187,9 +192,7 @@ mod tests {
     use super::*;
 
     fn at() -> NaiveDateTime {
-        chrono::NaiveDate::from_ymd_opt(2026, 10, 9)
-            .and_then(|date| date.and_hms_opt(14, 51, 35))
-            .unwrap_or_default()
+        jiff::civil::date(2026, 10, 9).at(14, 51, 35, 0)
     }
 
     #[test]

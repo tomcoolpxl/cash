@@ -989,9 +989,8 @@ impl<'a> Watcher<'a> {
         let header = if self.options.no_title {
             Vec::new()
         } else {
-            let now = chrono::Local::now()
-                .format("%a %b %e %H:%M:%S %Y")
-                .to_string();
+            let now = cash_core::timefmt::Zone::Local
+                .format(jiff::Timestamp::now(), "%a %b %e %H:%M:%S %Y");
             vec![
                 title_line(
                     self.options.interval,
@@ -1057,7 +1056,7 @@ impl<'a> Watcher<'a> {
         &mut self,
         shell: &cash_core::Shell<SE>,
     ) -> Result<(), String> {
-        let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+        let stamp = cash_core::timefmt::Zone::Local.format(jiff::Timestamp::now(), "%Y%m%d-%H%M%S");
         let name = if self.last_shot.0 == stamp {
             self.last_shot.1 += 1;
             format!("watch_{stamp}-{:03}", self.last_shot.1)

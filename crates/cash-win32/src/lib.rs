@@ -105,5 +105,7 @@ pub mod vtscreen;
 pub mod wide;
 // Letting another account onto this desktop for `sudo -u USER` with a windowed program.
 pub mod winstation;
+// Times in the zone `TZ` names, formatted as Git Bash formats them.
+pub mod zone;
 
 pub use job::{JobConfig, JobObject};

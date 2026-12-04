@@ -245,7 +245,7 @@ impl<'a, SE: cash_core::ShellExtensions> Rar<'a, SE> {
             tool,
             context,
             console,
-            zone: Zone::of_shell(context.shell),
+            zone: cash_core::timefmt::zone_of_shell(context.shell),
             switches,
             status: Cell::new(code::SUCCESS),
             password: RefCell::new(password),
@@ -752,7 +752,7 @@ fn generated_name<SE: cash_core::ShellExtensions>(
         command,
         Command::Add | Command::Update | Command::Freshen | Command::Move { .. }
     );
-    let now = rar.zone.to_local(chrono::Utc::now());
+    let now = rar.zone.to_local(jiff::Timestamp::now());
     Some(agname::generated(archive, format, now, archiving, |name| {
         rar.path(&cmdline::with_default_extension(name)).is_file()
     }))

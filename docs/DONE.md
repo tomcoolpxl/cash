@@ -3707,3 +3707,23 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   in the four DWORDs Inno Setup writes, when the entry is there and names this install's
   directory; it makes no entry and leaves another directory's alone. As the new version
   writes it, an update from 2.5.3 already gets it right.
+- **chrono and chrono-tz are unmaintained** (RustSec, 2026-11-17, found by CI's advisories
+  step on 2026-12-04; the user: migrate to jiff first): cash's times moved to jiff, which
+  uutils' `date` already brought in, and one module shared by the shell, its tools and
+  `diff`, `cash_win32::zone`. Fixed in 2.5.4, checked against Git Bash: a prompt's
+  `\D{…}`, `printf`'s `%(…)T` and `HISTTIMEFORMAT` take the specifiers Git Bash's
+  strftime takes, with its widths, and give nothing for one it does not (`%N`, `%-d`),
+  where chrono printed some of them; `ls --time-style`, `ls --full-time` and `stat`
+  keep GNU's (`%N`, `%-d`, `%:z`, an unknown one written as it stands); with no `TZ`,
+  `%Z` is Windows' zone named as Cygwin names it, `RST` and `RDT`, where chrono showed
+  `+01:00`; `diff`'s headers follow a `TZ` with a daylight part (`CET-1CEST` is
+  `+0200` in July) where they read it as a fixed offset. Also: CI's zip test called
+  Expand-Archive, which fails on GitHub's runner image of 2026-11-29 (a .NET form Windows
+  PowerShell lacks); it now calls .NET's zip reader itself.
+- **Defender blocks a test's command line** (2026-12-04, in the full run before 2.5.4):
+  `subshells_at_once_are_limited_to_256` started cash with 135 `{ sleep 1; } |` stages
+  in its command line, and Microsoft Defender's machine-learning check of command lines
+  (`Trojan:Win32/Commando.C!ml`) refused the process, for any program (`whoami.exe` with
+  the same arguments too; the released 2.5.3 the same), so CreateProcess said "Access is
+  denied". Defender's log showed only command lines blocked, no file removed. The test
+  now builds the pipeline in cash and runs it with `eval`, still 135 stages at once.
