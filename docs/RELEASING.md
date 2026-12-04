@@ -176,14 +176,28 @@ From the installer (`InstallerType: inno`, `Scope: user`), package
 `tomcoolpxl.cash`. The templates are in [`packaging/winget`](../packaging/winget), with
 `@VERSION@` and `@SHA256@` to replace (the hash from the setup's `.sha256` asset; the
 tokens are deliberately not bare words, since `ManifestVersion` and `InstallerSha256`
-contain them). Write the three filled files to `packaging/winget/out` (ignored by git),
-validate with `winget validate --manifest packaging\winget\out` (schema 1.28.0, the version
-the repository merges; it refused 1.6.0 as deprecated on 2026-10-30, and its validation
-guide names 1.12.0 as the oldest it still takes), test with `winget install --manifest
-packaging\winget\out` on a
-machine without a Scoop cash (the setup refuses to run beside one), and open the pull
-request on `microsoft/winget-pkgs` by hand for the first version (`wingetcreate
-submit`, or a fork and PR), under `manifests/t/tomcoolpxl/cash/X.Y.Z/`. Later versions can go through
-`vedantmgoyal9/winget-releaser` in the release workflow. The installer type cannot change
-once published, so the first submission waits until the installer has shipped in a
-release and been installed on a clean machine.
+contain them). The manifests use schema 1.28.0, the version the repository merges (it
+refused 1.6.0 as deprecated on 2026-10-30). The installer type cannot change once
+published.
+
+The first version, 2.5.3, was merged on 2026-12-03 (pull request 447760, opened at 1.7.0
+on 2026-10-06; a new package waits for a volunteer moderator). Every release since gets
+its own pull request, opened by the session that makes the release once the release's
+assets are up (the user's pick, 2026-12-04; WinGet Releaser in the workflow was turned
+down, as it needs a classic token in the repository's secrets):
+
+```bash
+python scripts/winget-pr.py X.Y.Z --dry-run
+python scripts/winget-pr.py X.Y.Z
+```
+
+The script takes the SHA-256 from the setup's `.sha256` asset, writes the three filled
+files to `packaging/winget/out` (ignored by git) and runs `winget validate` on them; the
+dry run stops there. Then it fast-forwards the fork `tomcoolpxl/winget-pkgs` to upstream,
+commits the manifests to a branch `tomcoolpxl.cash-X.Y.Z` of the fork under
+`manifests/t/tomcoolpxl/cash/X.Y.Z/`, and opens the pull request, titled `Update:
+tomcoolpxl.cash to X.Y.Z` as the repository's template asks. Its checks take about two
+hours (the installation run alone over an hour); then a moderator approves it, and the
+version is in winget's catalog once the publish pipeline has run. `winget install
+--manifest packaging\winget\out` tests the manifests, on a machine without a Scoop cash
+only (the setup refuses to run beside one).
