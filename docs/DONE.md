@@ -3682,3 +3682,14 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   took the directory's being there for enough, so `grep v\1` beside a directory `v` got
   `v\1` for Bash's `v1`; now the path itself must exist (or the word holds a wildcard),
   as the pick said, and the tests hold the words that must stay Bash's.
+- **The winget submission** (item 4 of the phase of 2026-10-18; **yours** at the time):
+  the manifests were validated (docs/ROADMAP.md section 18); the submission is a pull
+  request to `microsoft/winget-pkgs`, public, which goes out only with the user's yes then.
+  Its side effects first: each release then needs a winget pull request of its own, and a
+  winget install meets the first-start offer that changes the user's `PATH` and default
+  Terminal profile. Done: opened 2026-10-06, validated at 2.3.2 on 2026-10-31, moved to
+  2.5.3 on 2026-11-15, approved by a moderator and merged on 2026-12-03
+  (microsoft/winget-pkgs pull request 447760). `winget show tomcoolpxl.cash` finds 2.5.3;
+  the README and `help installing` name `winget install tomcoolpxl.cash`. The first-start
+  offer does not come up after all: winget runs the setup, and only a cash run from the
+  zip makes the offer.

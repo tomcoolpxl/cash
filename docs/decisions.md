@@ -1251,6 +1251,13 @@ interactive prompt a missing command names its `winget` and `scoop` packages. Tu
 Velopack and a per-user MSI; background polling and silent self-replacement, since a shell
 that changes overnight surprises script authors; a paid certificate or SignPath.
 
+winget took the package on 2026-12-03 (2.5.3). Each later release gets its winget pull
+request from the working session that makes the release, by hand (the user, 2026-12-04).
+Turned down: WinGet Releaser in the release workflow, which needs a classic token with
+`public_repo` in the repository's secrets, and leaving winget at its first version. In the
+same pick, `cash --update` was made to keep the setup's entry in Windows' list of apps at
+the version it installs, which `winget list` and `winget upgrade` read.
+
 ### D85 — A Start-menu entry and "Open cash here" in Explorer
 
 The user's picks, 2026-10-23, from the comparison with Git Bash's own setup. Both open

@@ -68,14 +68,20 @@ scoop bucket add tomcoolpxl https://github.com/tomcoolpxl/scoop-bucket
 scoop install cash
 ```
 
+Or with winget, which runs the setup described below, also without admin:
+
+```bash
+winget install tomcoolpxl.cash
+```
+
 Scoop puts `cash` on PATH and Windows Terminal lists a `cash` profile from its next
 start. Without Scoop, the setup on the [releases
 page](https://github.com/tomcoolpxl/cash/releases) (`cash-vX.Y.Z-setup.exe`) installs
 cash for your account alone, without admin, with the Terminal profile, `cash` on PATH
 and, ticked by default, the bundled tools as programs on PATH too (`ls.exe`, `sed.exe`,
-`awk.exe`, ...), so that editors, `make` and scripts outside cash find them. For scripts
-and winget: `cash-vX.Y.Z-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. Upgrade
-with `cash --update`.
+`awk.exe`, ...), so that editors, `make` and scripts outside cash find them. For scripts:
+`cash-vX.Y.Z-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART`. Pick one channel: the
+setup, and so winget, will not install beside a Scoop cash. Upgrade with `cash --update`.
 
 **Portable**: unpack the release zip anywhere and run `cash.exe`. That one file is the
 whole shell: the C runtime is linked in, and every tool and help page is inside it. At its

@@ -382,8 +382,8 @@ each described under "Found along the way" until it is done:
 ## The phase before (2026-10-18, done)
 
 The user's picks after 1.27.0 (docs/decisions.md, "The phase after 1.27.0"), in this order.
-The phases before, released as 1.22.0 to 1.27.0, are in docs/DONE.md. Items 3 (zstd, parked)
-and 4 (winget, not now) stay open.
+The phases before, released as 1.22.0 to 1.27.0, are in docs/DONE.md. Item 3 (zstd, parked)
+stays open; item 4 (winget) is done (2026-12-03, docs/DONE.md).
 
 After 1.28.0 (docs/decisions.md, "The phase after 1.28.0"): first the four findings picked
 to be fixed, as they change pages already written: the case of a Windows variable's
@@ -415,11 +415,8 @@ docs/DONE.md); then the man batches straight on (step 7), before items 2 to 5.
    still a pre-release (`v0.0.1-prerelease.2`), its encoder the raw c2rust translation
    (Trifecta Tech seeks funding for that cleanup, "Milestone 4: Encoder
    implementation"), with no safe Rust API; parked until it has one.
-4. **The winget submission** (**yours** at the time): the manifests are validated
-   (docs/ROADMAP.md section 18); the submission is a pull request to `microsoft/winget-pkgs`,
-   public, which goes out only with the user's yes then. Its side effects first: each
-   release then needs a winget pull request of its own, and a winget install meets the
-   first-start offer that changes the user's `PATH` and default Terminal profile.
+4. **The winget submission**: done (2026-12-03, docs/DONE.md); `tomcoolpxl.cash` 2.5.3
+   is in winget's catalog.
 5. **More corpus rounds**: permissively licensed real scripts and cases of cash's own
    on the Bash manual (`tests/corpus/SOURCES.md`). A round done (2026-10-19, docs/DONE.md):
    wait-for-it, shUnit2, shFlags, bashmarks and git-extras, four fixes. A next round
@@ -445,6 +442,14 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   the standard handles, would lift the limit.
 
 ## Found along the way
+
+- **`cash --update` leaves the installer's version in Windows' list of apps**
+  (2026-12-04, while checking the winget listing): the setup writes `DisplayVersion` into
+  its uninstall key (`HKCU\...\Uninstall\{B7E3A0C4-5D2F-4F4B-9E8A-7C1D2B3E4F50}_is1`),
+  and `cash --update` installs the next version from the zip without touching it. So
+  Settings > Apps and `winget list` keep the old version, and `winget upgrade` offers a
+  version that is already there and runs its setup over it. Fix: `cash --update` writes
+  the new version into that key when the key exists. Small.
 
 - **cash's awk has none of gawk's extensions that 146 of gawk's own tests use**
   (2026-10-31, gawk's test suite as a corpus case, docs/DONE.md): typeof, `@/regex/`
