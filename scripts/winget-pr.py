@@ -1,15 +1,21 @@
 """Open the winget pull request for a cash release (docs/RELEASING.md, step 8).
 
-    python scripts/winget-pr.py X.Y.Z [--dry-run]
+    python scripts/winget-pr.py X.Y.Z [--dry-run] [--tested]
 
 Fills the templates in packaging/winget into packaging/winget/out with the version and the
 setup's SHA-256 (from the release's `.sha256` asset), checks them with `winget validate`,
-and checks that no open pull request names that version. Without --dry-run it then brings
+checks that they differ from the newest published version's only in the version and the
+SHA-256, and checks that no open pull request names that version. --dry-run stops there and
+prints the pull request's title and text. --tested ticks the template's "Tested manifest
+locally with `winget install --manifest`" box: pass it only after that install ran for
+this version (winget-pkgs' Tools/SandboxTest.ps1 does it in Windows Sandbox). Without --dry-run it then brings
 the fork tomcoolpxl/winget-pkgs up to microsoft/winget-pkgs, commits the three manifests to
 a new branch of the fork under manifests/t/tomcoolpxl/cash/X.Y.Z/, and opens the pull
 request on microsoft/winget-pkgs. Needs `gh`, signed in as the fork's owner, and `winget`.
 """
 
+import base64
+import difflib
 import json
 import pathlib
 import re
@@ -79,27 +85,71 @@ def fill(version: str, digest: str) -> dict[str, str]:
     return manifests
 
 
-def body(version: str) -> str:
+def same_as_published(version: str, manifests: dict[str, str]) -> str:
+    """Checks the filled manifests against the newest version in microsoft/winget-pkgs:
+    with that version's number read as this one's, only the SHA-256 may differ. winget's
+    pipeline refuses a version that drops a property the published one has (it closed a
+    CoolWSL update for a missing ProductCode), and any other change deserves a look before
+    it goes to the moderators. Returns the published version compared with."""
+    directory = "manifests/t/tomcoolpxl/cash"
+    numbers = [entry["name"] for entry in json.loads(run("gh", "api", f"repos/{UPSTREAM}/contents/{directory}"))]
+    key = lambda number: tuple(int(part) for part in number.split("."))
+    older = sorted((n for n in numbers if re.fullmatch(r"\d+\.\d+\.\d+", n) and key(n) < key(version)), key=key)
+    if not older:
+        sys.exit(f"no published version before {version} in {UPSTREAM}/{directory}")
+    previous = older[-1]
+    changed = []
+    for name, text in manifests.items():
+        content = json.loads(run("gh", "api", f"repos/{UPSTREAM}/contents/{directory}/{previous}/{name}"))["content"]
+        old = base64.b64decode(content).decode("utf-8").replace("\r\n", "\n").replace(previous, version)
+        diff = [
+            line for line in difflib.unified_diff(old.split("\n"), text.split("\n"), f"{previous}/{name}", name, lineterm="")
+            if line[:1] in "+-" and not line.startswith(("+++", "---"))
+            and not line[1:].lstrip().startswith("InstallerSha256:")
+        ]
+        changed += [f"{name}: {line}" for line in diff]
+    if changed:
+        sys.exit(f"the manifests differ from {previous}'s in more than the SHA-256:\n" + "\n".join(changed))
+    return previous
+
+
+def body(version: str, tested: bool) -> str:
+    """The pull request's text: microsoft/winget-pkgs' template (.github/PULL_REQUEST_TEMPLATE.md,
+    as of 2026-12-04), its boxes ticked only for what was done. `tested`: the manifests
+    were installed with `winget install --manifest` (Tools/SandboxTest.ps1) for this
+    version."""
+    box = "x" if tested else " "
+    # One line per paragraph: GitHub shows each line break in a pull request's text.
     return f"""## 📖 Description
 
-{PACKAGE} version {version}: the per-user setup of the release
-https://github.com/tomcoolpxl/cash/releases/tag/v{version}, the same manifests as the
-versions before with the version, the installer URL and its SHA-256 changed.
+Update {PACKAGE} to {version}, the per-user Inno Setup installer of the release https://github.com/tomcoolpxl/cash/releases/tag/v{version}. The manifests are those of the published versions with four values changed: the version, the installer URL, its SHA-256 and the release notes URL. The release workflow installs this setup silently on a clean Windows runner, runs the installed cash and uninstalls it.
+
+## ✅ Checklist
+
+- [x] Signed the [Contributor License Agreement](https://cla.opensource.microsoft.com)
+- [ ] Linked to an issue (if applicable)
 
 ## 📦 Manifest Checklist
 
 - [x] Checked that there aren't other open [pull requests](https://github.com/microsoft/winget-pkgs/pulls) for the same manifest update/change
 - [x] This PR only modifies one (1) manifest
 - [x] Validated manifest locally with `winget validate --manifest <path>` ([validation guide](https://github.com/microsoft/winget-pkgs/blob/master/doc/ValidationFailureGuide.md))
+- [{box}] Tested manifest locally with `winget install --manifest <path>`
 - [x] Manifest conforms to the [1.28 schema](https://github.com/microsoft/winget-pkgs/tree/master/doc/manifest/schema/1.28.0)
+
+> **Note:** `<path>` is the directory containing the manifest you're submitting.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 """
 
 
 def main() -> int:
-    args = [arg for arg in sys.argv[1:] if arg != "--dry-run"]
+    # The template's headings carry emoji, which a console's code page cannot print.
+    sys.stdout.reconfigure(encoding="utf-8")
+    flags = {"--dry-run", "--tested"}
+    args = [arg for arg in sys.argv[1:] if arg not in flags]
     dry_run = "--dry-run" in sys.argv[1:]
+    tested = "--tested" in sys.argv[1:]
     if len(args) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", args[0]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -109,7 +159,10 @@ def main() -> int:
     manifests = fill(version, digest)
     print(f"filled {OUT} for {version} ({digest[:12]}...)")
     print(run("winget", "validate", "--manifest", str(OUT)).strip())
+    previous = same_as_published(version, manifests)
+    print(f"the same as the published {previous}'s but for the version and the SHA-256")
 
+    # The title in the form the template's first line asks for.
     title = f"Update: {PACKAGE} to {version}"
     open_prs = json.loads(
         run("gh", "pr", "list", "--repo", UPSTREAM, "--state", "open",
@@ -118,7 +171,7 @@ def main() -> int:
     if open_prs:
         sys.exit(f"already open: {open_prs}")
     if dry_run:
-        print("dry run: no branch, no pull request")
+        print(f"dry run: no branch, no pull request. It would be:\n\n{title}\n\n{body(version, tested)}")
         return 0
 
     # The fork, fast-forwarded to upstream; the branch starts from its master.
@@ -141,7 +194,7 @@ def main() -> int:
     print(f"branch {FORK}:{branch} at {commit[:12]}")
 
     url = run("gh", "pr", "create", "--repo", UPSTREAM, "--base", "master",
-              "--head", f"{FORK_OWNER}:{branch}", "--title", title, "--body", body(version))
+              "--head", f"{FORK_OWNER}:{branch}", "--title", title, "--body", body(version, tested))
     print(url.strip())
     return 0
 
