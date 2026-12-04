@@ -188,8 +188,26 @@ down, as it needs a classic token in the repository's secrets):
 
 ```bash
 python scripts/winget-pr.py X.Y.Z --dry-run
-python scripts/winget-pr.py X.Y.Z
+# the Sandbox test below, then:
+python scripts/winget-pr.py X.Y.Z --tested
 ```
+
+The Sandbox test: fetch winget-pkgs' `Tools/SandboxTest.ps1` afresh (it changes with
+winget; read what it runs on the host before running it), then, from a PowerShell outside
+any app container (Claude's desktop app starts it with `Win32_Process` `Create`):
+
+```powershell
+.\SandboxTest.ps1 -Manifest packaging\winget\out -MapFolder EMPTY-DIRECTORY -Unattended 40 -Script { cash --version; winget uninstall --id tomcoolpxl.cash --silent }
+```
+
+It downloads winget and its dependencies once (about 300 MB, kept under
+`%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`), opens a Sandbox
+window, installs the manifests there with `winget install --manifest`, lists the new
+uninstall entry (`{B7E3A0C4-5D2F-4F4B-9E8A-7C1D2B3E4F50}_is1`, the version, scope User),
+runs the script, and prints a transcript and `InstallExitCode` when done, in about a
+minute once downloaded. The script runs in Windows PowerShell 5.1, which breaks an
+argument at an inner double quote (`cash help agents`), so keep `cash -c` out of it. Close
+the Sandbox window afterwards; nothing of it stays.
 
 The script takes the SHA-256 from the setup's `.sha256` asset, writes the three filled
 files to `packaging/winget/out` (ignored by git), runs `winget validate` on them, and

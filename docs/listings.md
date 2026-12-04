@@ -48,6 +48,9 @@ pipeline succeeded: `winget show tomcoolpxl.cash` finds 2.5.3 (checked 2026-12-0
 `winget install tomcoolpxl.cash` is in the README. Each later version needs a pull
 request of its own (docs/RELEASING.md, step 8).
 
+- 2.5.4: <https://github.com/microsoft/winget-pkgs/pull/497115>, opened 2026-12-04, after
+  the manifests installed, ran and uninstalled with winget 1.29.380 in Windows Sandbox.
+
 ## Later: each needs GitHub stars
 
 - **Scoop's Extras bucket** (<https://github.com/ScoopInstaller/Extras>), so that
