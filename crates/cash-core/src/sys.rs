@@ -21,5 +21,3 @@ pub use platform::resource;
 pub use platform::signal;
 pub use platform::terminal;
 pub(crate) use platform::users;
-
-pub use platform::PlatformError;
