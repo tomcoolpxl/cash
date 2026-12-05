@@ -935,15 +935,11 @@ mod tests {
     }
 
     fn to_unix(args: &[&str], input: &[u8]) -> Vec<u8> {
-        convert(&options(Direction::ToUnix, args), input)
-            .map(|c| c.bytes)
-            .unwrap_or_default()
+        convert(&options(Direction::ToUnix, args), input).map_or_default(|c| c.bytes)
     }
 
     fn to_dos(args: &[&str], input: &[u8]) -> Vec<u8> {
-        convert(&options(Direction::ToDos, args), input)
-            .map(|c| c.bytes)
-            .unwrap_or_default()
+        convert(&options(Direction::ToDos, args), input).map_or_default(|c| c.bytes)
     }
 
     #[test]

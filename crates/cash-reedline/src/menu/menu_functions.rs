@@ -422,8 +422,7 @@ impl CompletionDisplay {
                 &buffer[start_index..end_index]
             })
             .min_by_key(|buffer_slice| buffer_slice.width())
-            .map(String::from)
-            .unwrap_or_default();
+            .map_or_default(String::from);
 
         Self {
             values,
@@ -755,9 +754,7 @@ pub fn style_suggestion(
 ) -> String {
     let text_style_prefix = text_style.prefix().to_string();
     let match_style_prefix = match_style.prefix().to_string();
-    let selected_prefix = selected_style
-        .map(|s| s.prefix().to_string())
-        .unwrap_or_default();
+    let selected_prefix = selected_style.map_or_default(|s| s.prefix().to_string());
     let mut res = String::new();
     let mut offset = 0;
     let ansi_segments = parse_ansi(suggestion);

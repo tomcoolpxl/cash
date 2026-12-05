@@ -32,8 +32,7 @@ fn main() -> std::io::Result<()> {
             println!("cargo:rerun-if-changed={}", file.display());
             let stem = file
                 .file_stem()
-                .map(|stem| stem.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|stem| stem.to_string_lossy().into_owned());
             let text = std::fs::read(&file)?;
             let mut encoder =
                 flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::best());

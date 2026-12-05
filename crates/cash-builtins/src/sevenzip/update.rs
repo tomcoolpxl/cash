@@ -1010,12 +1010,11 @@ fn temp_name<SE: cash_core::ShellExtensions>(
 ) -> Result<PathBuf, Stop> {
     let file_name = arc_path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let dir = match working_dir {
         Some("") => cash_win32::path::temp_dir(),
         Some(dir) => env.path(dir),
-        None => arc_path.parent().map(PathBuf::from).unwrap_or_default(),
+        None => arc_path.parent().map_or_default(PathBuf::from),
     };
     for i in 0..1 << 16 {
         let suffix = if i == 0 { String::new() } else { i.to_string() };

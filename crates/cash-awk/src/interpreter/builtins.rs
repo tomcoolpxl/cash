@@ -602,8 +602,7 @@ impl Sorted {
                 value
                     .clone()
                     .scalar_to_string(convfmt)
-                    .map(|text| text.to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(|text| text.to_string()),
             ),
         }
     }

@@ -400,8 +400,7 @@ fn cash_for_scripts(argv: Vec<OsString>) -> Vec<OsString> {
         .path
         .clone()
         .or_else(|| std::env::var_os("PATH"))
-        .map(|value| std::env::split_paths(&value).collect())
-        .unwrap_or_default();
+        .map_or_default(|value| std::env::split_paths(&value).collect());
     let pathext = cash_win32::resolve::process_pathext();
     let program = program.to_string_lossy();
     let Some(exe) = self_exe() else {
@@ -459,8 +458,7 @@ fn relaying_msys_command(argv: Vec<OsString>) -> Vec<OsString> {
     let path: Vec<PathBuf> = operand
         .path
         .or_else(|| std::env::var_os("PATH"))
-        .map(|value| std::env::split_paths(&value).collect())
-        .unwrap_or_default();
+        .map_or_default(|value| std::env::split_paths(&value).collect());
     // A bundled tool runs as a process of its own, whose environment the shell built.
     let pathext = cash_win32::resolve::process_pathext();
     let is_msys = cash_win32::msys::locate(program, &path, &pathext, &cwd)

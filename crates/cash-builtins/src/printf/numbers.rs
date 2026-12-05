@@ -398,8 +398,7 @@ mod tests {
         (
             prepared
                 .first()
-                .map(|value| value.to_string_lossy().into_owned())
-                .unwrap_or_default(),
+                .map_or_default(|value| value.to_string_lossy().into_owned()),
             complaints
                 .into_iter()
                 .map(|(_, complaint)| complaint)

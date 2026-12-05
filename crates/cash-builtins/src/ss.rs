@@ -1628,8 +1628,7 @@ fn run(
                             name.eq_ignore_ascii_case("svchost.exe")
                                 && !owner.eq_ignore_ascii_case("svchost.exe")
                         })
-                        .map(|owner| format!(",service={owner}"))
-                        .unwrap_or_default();
+                        .map_or_default(|owner| format!(",service={owner}"));
                     format!("users:((\"{name}\",pid={pid},fd=-{service}))")
                 }
                 _ => String::new(),
@@ -1646,8 +1645,7 @@ fn run(
                 send_q: send_q.unwrap_or(0).to_string(),
                 info: stats
                     .as_ref()
-                    .map(|stats| info_text(stats, options.numeric))
-                    .unwrap_or_default(),
+                    .map_or_default(|stats| info_text(stats, options.numeric)),
             }
         })
         .collect();

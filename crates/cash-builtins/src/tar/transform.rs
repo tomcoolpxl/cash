@@ -259,10 +259,7 @@ impl Transform {
         for piece in &self.replacement {
             let text = match piece {
                 Piece::Text(text) => text.clone(),
-                Piece::Group(n) => found
-                    .get(*n)
-                    .map(|m| m.as_str().to_owned())
-                    .unwrap_or_default(),
+                Piece::Group(n) => found.get(*n).map_or_default(|m| m.as_str().to_owned()),
                 Piece::Case('E') => {
                     mode = None;
                     once = None;

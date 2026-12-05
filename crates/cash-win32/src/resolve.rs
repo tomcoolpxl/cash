@@ -284,8 +284,7 @@ pub fn has_executable_content(path: &Path) -> bool {
 pub fn classify(path: &Path) -> Dispatch {
     let extension = path
         .extension()
-        .map(|e| e.to_string_lossy().to_ascii_uppercase())
-        .unwrap_or_default();
+        .map_or_default(|e| e.to_string_lossy().to_ascii_uppercase());
 
     match extension.as_str() {
         "EXE" | "COM" => Dispatch::Native(path.to_path_buf()),

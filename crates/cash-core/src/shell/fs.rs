@@ -166,15 +166,12 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
     /// first, while none are recorded.
     pub fn directories_to_offer(&self) -> Vec<PathBuf> {
         let here = cash_win32::path::render(self.working_dir());
-        let recorded: Vec<PathBuf> = self
-            .directory_record()
-            .map(|record| {
-                crate::kept::directories::find(&record, &[], crate::kept::now(), Some(&here))
-                    .into_iter()
-                    .map(|(directory, _)| PathBuf::from(directory.path))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let recorded: Vec<PathBuf> = self.directory_record().map_or_default(|record| {
+            crate::kept::directories::find(&record, &[], crate::kept::now(), Some(&here))
+                .into_iter()
+                .map(|(directory, _)| PathBuf::from(directory.path))
+                .collect()
+        });
         if !recorded.is_empty() {
             return recorded;
         }

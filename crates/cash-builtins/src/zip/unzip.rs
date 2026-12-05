@@ -166,8 +166,7 @@ fn environment_words<SE: cash_core::ShellExtensions>(
                 .filter(|(_, var)| var.is_exported())
                 .map(|(_, var)| var.value().to_cow_str(context.shell).into_owned())
         })
-        .map(|value| value.split_whitespace().map(str::to_owned).collect())
-        .unwrap_or_default()
+        .map_or_default(|value| value.split_whitespace().map(str::to_owned).collect())
 }
 
 /// The command, run.
@@ -916,7 +915,7 @@ impl<SE: cash_core::ShellExtensions> Unzip<'_, SE> {
         }
         let mut safe = parts.join("/");
         if self.options.junk {
-            safe = parts.last().map(|p| (*p).to_owned()).unwrap_or_default();
+            safe = parts.last().map_or_default(|p| (*p).to_owned());
         } else if trailing && !safe.is_empty() {
             safe.push('/');
         }
@@ -985,8 +984,7 @@ impl<SE: cash_core::ShellExtensions> Unzip<'_, SE> {
             .options
             .exdir
             .as_deref()
-            .map(|d| format!("{}/", d.trim_end_matches('/')))
-            .unwrap_or_default();
+            .map_or_default(|d| format!("{}/", d.trim_end_matches('/')));
         if let Some(exdir) = &self.options.exdir {
             if !to_stdout && !base.is_dir() {
                 if let Err(e) = fs::create_dir(&base) {

@@ -971,10 +971,7 @@ mod tests {
             .add(&hello(method::DEFLATED, true), Input::File(&mut data))
             .unwrap_or_default();
         assert_eq!(added.method, method::STORED);
-        let bytes = writer
-            .finish(b"")
-            .map(io::Cursor::into_inner)
-            .unwrap_or_default();
+        let bytes = writer.finish(b"").map_or_default(io::Cursor::into_inner);
         assert_eq!(bytes, unhex(INFO_ZIP_X));
     }
 
@@ -1031,8 +1028,7 @@ mod tests {
             .unwrap_or_default();
         let bytes = writer
             .finish(b"note")
-            .map(io::Cursor::into_inner)
-            .unwrap_or_default();
+            .map_or_default(io::Cursor::into_inner);
         let mut input = io::Cursor::new(bytes.clone());
         let archive = read::open(&mut input).unwrap_or_default();
         assert_eq!(archive.end.comment, b"note");
@@ -1136,10 +1132,7 @@ mod tests {
         assert_eq!(entry.method, method::DEFLATED);
         let mut copy = Writer::new(io::Cursor::new(Vec::new()));
         copy.copy(&mut input, &archive, &entry).unwrap_or(());
-        let copied = copy
-            .finish(b"")
-            .map(io::Cursor::into_inner)
-            .unwrap_or_default();
+        let copied = copy.finish(b"").map_or_default(io::Cursor::into_inner);
         let again = read::open(&mut io::Cursor::new(copied)).unwrap_or_default();
         assert_eq!(again.entries.first().map(|e| e.crc), Some(entry.crc));
     }

@@ -220,7 +220,7 @@ impl Walker<'_> {
             let meta = fs::metadata(&path)?;
             return Ok(Found::of(name.to_owned(), &meta));
         }
-        let parent = path.parent().map(PathBuf::from).unwrap_or_default();
+        let parent = path.parent().map_or_default(PathBuf::from);
         for entry in fs::read_dir(&parent)? {
             let entry = entry?;
             let entry_name = entry.file_name().to_string_lossy().into_owned();

@@ -70,22 +70,19 @@ fn open(
         });
         let var = |name: &str| shell.env_str(name).map(|value| value.into_owned());
         let mut seen = HashSet::new();
-        let commands = shell
-            .history()
-            .map(|history| {
-                history
-                    .iter()
-                    .collect::<Vec<_>>()
-                    .into_iter()
-                    .rev()
-                    .filter(|item| seen.insert(item.command_line.clone()))
-                    .map(|item| Line {
-                        text: item.command_line.clone(),
-                        when: item.timestamp.and_then(|stamp| time_of(stamp.as_second())),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let commands = shell.history().map_or_default(|history| {
+            history
+                .iter()
+                .collect::<Vec<_>>()
+                .into_iter()
+                .rev()
+                .filter(|item| seen.insert(item.command_line.clone()))
+                .map(|item| Line {
+                    text: item.command_line.clone(),
+                    when: item.timestamp.and_then(|stamp| time_of(stamp.as_second())),
+                })
+                .collect()
+        });
         FromShell {
             commands,
             here: cash_win32::path::render(shell.working_dir()),

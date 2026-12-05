@@ -490,8 +490,7 @@ impl IdeMenu {
             .default_details
             .border
             .as_ref()
-            .map(|border| border.vertical)
-            .unwrap_or_default();
+            .map_or_default(|border| border.vertical);
 
         let display_value = suggestion.display_value();
 
@@ -941,7 +940,7 @@ impl Menu for IdeMenu {
             let description_lines = self
                 .get_value()
                 .and_then(|value| value.clone().description)
-                .map(|description| {
+                .map_or_default(|description| {
                     self.create_description(
                         description,
                         use_ansi_coloring,
@@ -949,8 +948,7 @@ impl Menu for IdeMenu {
                         description_height,
                         self.working_details.description_width, // the width has already been calculated
                     )
-                })
-                .unwrap_or_default();
+                });
 
             let distance_left = &" ".repeat(self.working_details.space_left as usize);
 

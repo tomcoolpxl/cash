@@ -374,7 +374,7 @@ fn install_header(findings: &mut Vec<Finding>) -> String {
     let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) else {
         return version;
     };
-    let directory = exe.parent().map(shown).unwrap_or_default();
+    let directory = exe.parent().map_or_default(shown);
     let Some(layout) = cash_win32::install_layout::layout(&exe, cash_win32::junction::is_junction)
     else {
         return format!("{version} in {directory}");
@@ -389,8 +389,7 @@ fn install_header(findings: &mut Vec<Finding>) -> String {
     let own = layout
         .version_dir
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().into_owned());
     findings.push(if named.is_empty() {
         Finding::note(
             format!("this window's cash is {own}, and {current} names another"),
@@ -864,8 +863,8 @@ fn busybox_fix(
     cwd: &Path,
 ) -> String {
     if let Some(full) = later_full_copy(command, shim, entries, pathext, cwd) {
-        let dir = full.parent().map(pasted).unwrap_or_default();
-        let shim_dir = shim.parent().map(pasted).unwrap_or_default();
+        let dir = full.parent().map_or_default(pasted);
+        let shim_dir = shim.parent().map_or_default(pasted);
         return format!(
             "{} is the full tool, later on PATH: put {dir} before {shim_dir}",
             pasted(&full)

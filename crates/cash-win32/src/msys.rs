@@ -135,9 +135,8 @@ pub fn relay(tool: &str, program: &OsStr, args: &[OsString]) -> i32 {
         TRUE
     }
 
-    let path: Vec<PathBuf> = std::env::var_os("PATH")
-        .map(|value| std::env::split_paths(&value).collect())
-        .unwrap_or_default();
+    let path: Vec<PathBuf> =
+        std::env::var_os("PATH").map_or_default(|value| std::env::split_paths(&value).collect());
     let cwd = std::env::current_dir().unwrap_or_default();
     let target = locate(program, &path, &crate::resolve::process_pathext(), &cwd);
     let mut command =

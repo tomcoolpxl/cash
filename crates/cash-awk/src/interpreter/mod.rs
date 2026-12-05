@@ -470,9 +470,7 @@ impl Interpreter {
     fn math_builtin(&self, function: BuiltinFunction, stack: &mut Stack) -> Result<(), String> {
         let value = stack.pop_scalar_value()?.scalar_as_f64();
         let as_g = |number: f64| {
-            sprintf("%g", &mut [number.into()], "%.6g")
-                .map(|text| text.to_string())
-                .unwrap_or_default()
+            sprintf("%g", &mut [number.into()], "%.6g").map_or_default(|text| text.to_string())
         };
         let (result, name) = match function {
             BuiltinFunction::Log => (value.ln(), "log"),
@@ -1694,12 +1692,10 @@ impl MainInput {
             // one failed. It still counts as a file, so standard input is not read.
             if arg.as_str() != "-" && io::system_path(arg.as_str()).is_dir() {
                 let _ = io::flush_stdout();
-                let place = place
-                    .map(|(file, line)| {
-                        let file = if file.is_empty() { "cmd. line" } else { file };
-                        format!("{file}:{line}: ")
-                    })
-                    .unwrap_or_default();
+                let place = place.map_or_default(|(file, line)| {
+                    let file = if file.is_empty() { "cmd. line" } else { file };
+                    format!("{file}:{line}: ")
+                });
                 eprintln!(
                     "awk: {place}warning: command line argument `{arg}' is a directory: skipped"
                 );

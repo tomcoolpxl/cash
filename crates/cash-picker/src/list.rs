@@ -302,7 +302,7 @@ impl List {
     fn draw(&self, shown: &Shown, selected: bool, width: usize) -> String {
         let line = &self.scopes[self.scope].lines[shown.index];
         let text = &self.texts[self.scope][shown.index];
-        let when = line.when.map(age).unwrap_or_default();
+        let when = line.when.map_or_default(age);
         let prefix = format!("{when:>4}  ");
         if selected {
             let mut row = fit(&format!("{prefix}{text}"), width);

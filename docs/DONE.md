@@ -3747,4 +3747,8 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   now does), and `touch -d @99999999999999999` crashed in an overflow, where it is now
   an invalid date. The toolchain and install-action pull
   requests had failed on chrono's advisory and the zip test, both fixed on main since;
-  they were updated onto main.
+  they were updated onto main. Rust 1.100.1's clippy then refused, under pedantic's
+  `map_unwrap_or`, a `.map(f).unwrap_or_default()` that `.map_or_default(f)` says
+  (stable, and in 1.99.1 already): 138 of them across the workspace, found by a scan that matches
+  the parentheses, since clippy stops at the first crate that fails; all rewritten on
+  main, which 1.99.1 builds and lints clean.

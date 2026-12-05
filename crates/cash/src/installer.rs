@@ -84,8 +84,7 @@ fn shown(path: &Path) -> String {
 /// A directory's own name.
 fn name_of(path: &Path) -> String {
     path.file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default()
+        .map_or_default(|name| name.to_string_lossy().into_owned())
 }
 
 /// This `cash.exe`, as a real path: the version directory's, not `current\cash.exe`.

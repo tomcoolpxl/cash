@@ -46,11 +46,7 @@ impl Set {
         }
         let base = stem.get(..stem.len() - width)?.to_owned();
         let file_base = base.rsplit('/').next().unwrap_or(&base).to_lowercase();
-        let directory = found
-            .path
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
+        let directory = found.path.parent().map_or_default(Path::to_path_buf);
         Some(Self {
             base,
             width,
@@ -162,8 +158,7 @@ fn rar5<SE: cash_core::ShellExtensions>(rar: &Rar<'_, SE>, set: &Set, revs: &[Re
         .iter()
         .flatten()
         .next()
-        .map(|rev| rev.data_volumes.clone())
-        .unwrap_or_default();
+        .map_or_default(|rev| rev.data_volumes.clone());
     let mut volumes: Vec<Option<Vec<u8>>> = Vec::new();
     let mut bad = Vec::new();
     for (index, expected) in expected.iter().enumerate() {

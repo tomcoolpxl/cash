@@ -207,12 +207,10 @@ pub(super) fn run<SE: cash_core::ShellExtensions>(
     // What each source does, against what the archive holds.
     let members: Vec<rar::ArchiveMember> = old
         .as_ref()
-        .map(|o| o.archive.members().collect())
-        .unwrap_or_default();
+        .map_or_default(|o| o.archive.members().collect());
     let names: Vec<String> = old
         .as_ref()
-        .map(|o| member_names(&o.archive, &members))
-        .unwrap_or_default();
+        .map_or_default(|o| member_names(&o.archive, &members));
     let mut actions: Vec<Option<(Action, Option<usize>)>> = Vec::new();
     for source in &sources {
         let there = names
@@ -594,8 +592,7 @@ pub(super) fn member_name(member: &rar::ArchiveMember) -> String {
 pub(super) fn member_versions(archive: &rar::Archive, count: usize) -> Vec<Option<u64>> {
     let mut versions: Vec<Option<u64>> = archive
         .as_rar50()
-        .map(|archive| archive.files().map(|file| file.version).collect())
-        .unwrap_or_default();
+        .map_or_default(|archive| archive.files().map(|file| file.version).collect());
     versions.resize(count, None);
     versions
 }
@@ -1806,8 +1803,7 @@ fn announce_volume<SE: cash_core::ShellExtensions>(
     let name = written
         .get(volume)
         .and_then(|path| path.file_name())
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().into_owned());
     let words = if solid {
         "Creating solid archive"
     } else {
@@ -1820,8 +1816,7 @@ fn announce_volume<SE: cash_core::ShellExtensions>(
 fn shown_beside(display: &str, path: &Path) -> String {
     let name = path
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().into_owned());
     match display.rfind('/') {
         Some(at) => format!("{}{name}", display.get(..=at).unwrap_or_default()),
         None => name,
@@ -1841,17 +1836,12 @@ impl VolumeFiles {
         let stem = self
             .first
             .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|s| s.to_string_lossy().into_owned());
         let ext = self
             .first
             .extension()
             .map_or_else(|| "rar".to_owned(), |e| e.to_string_lossy().into_owned());
-        let dir = self
-            .first
-            .parent()
-            .map(Path::to_path_buf)
-            .unwrap_or_default();
+        let dir = self.first.parent().map_or_default(Path::to_path_buf);
         dir.join(format!(
             "{stem}.part{:0width$}.{ext}",
             index + 1,

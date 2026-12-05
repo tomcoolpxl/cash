@@ -2694,8 +2694,7 @@ fn parsable_prefix(source: &str, error_at: usize) -> Option<String> {
 fn read_until_syntax_error(sources: &[SourceFile], failed: usize) -> CompilerErrors {
     let source = sources
         .get(failed)
-        .map(|source| source.contents.as_str())
-        .unwrap_or_default();
+        .map_or_default(|source| source.contents.as_str());
     // gawk's lexer ends the program with a newline.
     let error_at = match AwkParser::parse(Rule::program, &format!("{source}\n")) {
         Err(error) => match error.location {
@@ -2712,8 +2711,7 @@ fn read_until_syntax_error(sources: &[SourceFile], failed: usize) -> CompilerErr
         read.push(SourceFile {
             filename: sources
                 .get(failed)
-                .map(|source| source.filename.clone())
-                .unwrap_or_default(),
+                .map_or_default(|source| source.filename.clone()),
             contents: prefix,
         });
     }

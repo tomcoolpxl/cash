@@ -148,9 +148,7 @@ mod tests {
         CrlfStripper::new(input, Rc::clone(&lines))
             .read_to_end(&mut out)
             .unwrap_or_default();
-        let lines = Rc::try_unwrap(lines)
-            .map(RefCell::into_inner)
-            .unwrap_or_default();
+        let lines = Rc::try_unwrap(lines).map_or_default(RefCell::into_inner);
         (out, lines)
     }
 

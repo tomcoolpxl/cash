@@ -1372,26 +1372,21 @@ impl<'a, SE: extensions::ShellExtensions> WordExpander<'a, SE> {
         // what a glob finds, `.` and `..` always, and has dotglob on, as in Bash.
         let ignored: Vec<IgnoredNames> = if pattern.globs() {
             self.shell.follow_globignore();
-            self.shell
-                .env_str("GLOBIGNORE")
-                .map(|value| {
-                    globignore_patterns(&value)
-                        .into_iter()
-                        .filter(|pattern| !pattern.is_empty())
-                        .map(|pattern| {
-                            IgnoredNames::new(pattern, |part| {
-                                patterns::Pattern::from(part)
-                                    .set_extended_globbing(
-                                        self.parser_options.enable_extended_globbing,
-                                    )
-                                    .set_case_insensitive(
-                                        self.shell.options().case_insensitive_pathname_expansion,
-                                    )
-                            })
+            self.shell.env_str("GLOBIGNORE").map_or_default(|value| {
+                globignore_patterns(&value)
+                    .into_iter()
+                    .filter(|pattern| !pattern.is_empty())
+                    .map(|pattern| {
+                        IgnoredNames::new(pattern, |part| {
+                            patterns::Pattern::from(part)
+                                .set_extended_globbing(self.parser_options.enable_extended_globbing)
+                                .set_case_insensitive(
+                                    self.shell.options().case_insensitive_pathname_expansion,
+                                )
                         })
-                        .collect()
-                })
-                .unwrap_or_default()
+                    })
+                    .collect()
+            })
         } else {
             Vec::new()
         };
@@ -2605,8 +2600,7 @@ impl<'a, SE: extensions::ShellExtensions> WordExpander<'a, SE> {
             Ok(self
                 .shell
                 .env_str(variable_name)
-                .map(Cow::into_owned)
-                .unwrap_or_default())
+                .map_or_default(Cow::into_owned))
         }
     }
 

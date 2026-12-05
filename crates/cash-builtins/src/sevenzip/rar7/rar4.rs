@@ -753,11 +753,10 @@ impl Rar4 {
             header_warning: false,
             missing_volume: None,
         };
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let dir = path.parent().map_or_default(Path::to_path_buf);
         let base = path
             .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .map_or_default(|n| n.to_string_lossy().into_owned());
         let mut names: Option<VolumeName> = None;
         let mut next_required = false;
         // One `CInArchive` reads every volume: what an end header said stays until the

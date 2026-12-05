@@ -167,8 +167,7 @@ fn upstream_now(upstream: &Upstream, verbose: bool) -> Result<(String, bool)> {
         let since = commits_since(repo, from, upstream.path.as_deref(), verbose)?;
         let release = match &upstream.name {
             Some(name) => newest_release(name, verbose)?
-                .map(|release| format!(", newest release {release}"))
-                .unwrap_or_default(),
+                .map_or_default(|release| format!(", newest release {release}")),
             None => String::new(),
         };
         return Ok((format!("{since} commit(s) since{release}"), since > 0));

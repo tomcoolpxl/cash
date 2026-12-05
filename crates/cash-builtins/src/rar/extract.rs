@@ -1525,8 +1525,7 @@ impl<SE: cash_core::ShellExtensions> Work<'_, '_, SE> {
             Some(1) => {
                 let stem = Path::new(archive)
                     .file_stem()
-                    .map(|s| s.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|s| s.to_string_lossy().into_owned());
                 Some(
                     directory
                         .map_or_else(|| stem.clone(), |directory| format!("{directory}/{stem}")),
@@ -1616,8 +1615,7 @@ impl<SE: cash_core::ShellExtensions> Work<'_, '_, SE> {
         {
             let base = Path::new(&self.volumes[0].display)
                 .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
+                .map_or_default(|s| s.to_string_lossy().into_owned());
             name = format!("{base}/{name}");
         }
         Some(name)
@@ -1673,8 +1671,7 @@ impl<SE: cash_core::ShellExtensions> Work<'_, '_, SE> {
         let existing_time = metadata
             .modified()
             .ok()
-            .map(|time| self.rar.zone.format_system_time(time, "%Y-%m-%d %H:%M"))
-            .unwrap_or_default();
+            .map_or_default(|time| self.rar.zone.format_system_time(time, "%Y-%m-%d %H:%M"));
         let new_time = entry
             .modified
             .and_then(|time| self.wall_time(time))
@@ -1948,13 +1945,11 @@ fn rev_names(first: &str) -> Option<Vec<String>> {
 fn free_name(path: &Path) -> PathBuf {
     let stem = path
         .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|s| s.to_string_lossy().into_owned());
     let ext = path
         .extension()
-        .map(|e| format!(".{}", e.to_string_lossy()))
-        .unwrap_or_default();
-    let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        .map_or_default(|e| format!(".{}", e.to_string_lossy()));
+    let dir = path.parent().map_or_default(Path::to_path_buf);
     (1..u32::MAX)
         .map(|n| dir.join(format!("{stem}({n}){ext}")))
         .find(|candidate| !candidate.exists())
@@ -1972,8 +1967,7 @@ fn path_shown<SE: cash_core::ShellExtensions>(
     }
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     match shown.rfind('/') {
         Some(at) => format!("{}/{name}", shown.get(..at).unwrap_or_default()),
         None => name,

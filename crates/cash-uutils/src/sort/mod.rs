@@ -2132,8 +2132,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let mut files: Vec<OsString> = if matches.contains_id(options::FILES0_FROM) {
         let files0_from: PathBuf = matches
             .get_one::<OsString>(options::FILES0_FROM)
-            .map(Into::into)
-            .unwrap_or_default();
+            .map_or_default(Into::into);
 
         // Cannot combine FILES with FILES0_FROM
         if let Some(s) = matches.get_one::<OsString>(options::FILES) {
@@ -2170,8 +2169,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     } else {
         matches
             .get_many::<OsString>(options::FILES)
-            .map(|v| v.map(ToOwned::to_owned).collect())
-            .unwrap_or_default()
+            .map_or_default(|v| v.map(ToOwned::to_owned).collect())
     };
 
     let mut mode_flags = ModeFlags {

@@ -62,10 +62,7 @@ const fn extensions(kind: Kind) -> &'static [(&'static str, &'static str)] {
 /// `GetDefaultName2`: the item's name from the archive's, its extension taken off (and
 /// `.tar` put on for `tgz` and the like), or `~` added when it has none.
 pub(super) fn default_name(file_name: &str, kind: Kind) -> String {
-    let ext_of_name = file_name
-        .rsplit_once('.')
-        .map(|(_, e)| e)
-        .unwrap_or_default();
+    let ext_of_name = file_name.rsplit_once('.').map_or_default(|(_, e)| e);
     let exts = extensions(kind);
     let (ext, add) = exts
         .iter()
@@ -157,8 +154,7 @@ pub(super) fn open(
     let len = file.seek(SeekFrom::End(0))?;
     let file_name = name
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let mut item = Item {
         path: default_name(&file_name, kind),
         ..Item::default()

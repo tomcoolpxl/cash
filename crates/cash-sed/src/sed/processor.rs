@@ -1108,8 +1108,7 @@ fn process_file(
                         .line_files
                         .iter()
                         .find(|(_, shared)| Rc::ptr_eq(shared, file))
-                        .map(|(path, _)| path.clone())
-                        .unwrap_or_default();
+                        .map_or_default(|(path, _)| path.clone());
                     queue_line_of(file, &path, context)?;
                 }
                 's' => {

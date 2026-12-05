@@ -71,8 +71,7 @@ fn shell_base_name(shell: &Shell<impl extensions::ShellExtensions>) -> String {
 
     let base = Path::new(shell_name.as_ref())
         .file_name()
-        .map(|name| name.to_string_lossy().to_string())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().to_string());
 
     base.strip_suffix(".exe")
         .or_else(|| base.strip_suffix(".EXE"))

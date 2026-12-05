@@ -326,28 +326,22 @@ impl Motion {
                 };
                 vec![ReedlineOption::Edit(edit)]
             }
-            Motion::ReplayCharSearch => vi_state
-                .last_char_search
-                .map(|target| {
-                    let edit = if select_mode {
-                        EditCommand::Extend(target)
-                    } else {
-                        EditCommand::Move(target)
-                    };
-                    vec![ReedlineOption::Edit(edit)]
-                })
-                .unwrap_or_default(),
-            Motion::ReverseCharSearch => vi_state
-                .last_char_search
-                .map(|target| {
-                    let edit = if select_mode {
-                        EditCommand::Extend(target.reversed())
-                    } else {
-                        EditCommand::Move(target.reversed())
-                    };
-                    vec![ReedlineOption::Edit(edit)]
-                })
-                .unwrap_or_default(),
+            Motion::ReplayCharSearch => vi_state.last_char_search.map_or_default(|target| {
+                let edit = if select_mode {
+                    EditCommand::Extend(target)
+                } else {
+                    EditCommand::Move(target)
+                };
+                vec![ReedlineOption::Edit(edit)]
+            }),
+            Motion::ReverseCharSearch => vi_state.last_char_search.map_or_default(|target| {
+                let edit = if select_mode {
+                    EditCommand::Extend(target.reversed())
+                } else {
+                    EditCommand::Move(target.reversed())
+                };
+                vec![ReedlineOption::Edit(edit)]
+            }),
         }
     }
 }

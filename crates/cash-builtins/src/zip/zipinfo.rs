@@ -113,14 +113,13 @@ pub(super) fn run_as<SE: cash_core::ShellExtensions>(
         .env()
         .get("ZIPINFO")
         .filter(|(_, var)| var.is_exported())
-        .map(|(_, var)| {
+        .map_or_default(|(_, var)| {
             var.value()
                 .to_cow_str(context.shell)
                 .split_whitespace()
                 .map(str::to_owned)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     words.extend(args.iter().cloned());
     let options = match parse(&words) {
         Ok(options) => options,
