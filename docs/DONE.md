@@ -3745,10 +3745,18 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   upstream is still on 0.2.29. That fixed two bugs of 0.2.29's: `touch` on a
   read-only file said "Permission denied" (Git Bash's touch sets its times, as cash's
   now does), and `touch -d @99999999999999999` crashed in an overflow, where it is now
-  an invalid date. The toolchain and install-action pull
-  requests had failed on chrono's advisory and the zip test, both fixed on main since;
-  they were updated onto main. Rust 1.100.1's clippy then refused, under pedantic's
-  `map_unwrap_or`, a `.map(f).unwrap_or_default()` that `.map_or_default(f)` says
-  (stable, and in 1.99.1 already): 138 of them across the workspace, found by a scan that matches
-  the parentheses, since clippy stops at the first crate that fails; all rewritten on
-  main, which 1.99.1 builds and lints clean.
+  an invalid date. Dependabot then remade the group (26 updates, no filetime), and it
+  merged itself. The toolchain (Rust 1.100.1) and install-action pull requests had failed on chrono's
+  advisory and the zip test, both fixed on main since; updated onto main,
+  install-action merged itself. Rust 1.100.1 then refused, in four rounds, since clippy
+  and rustdoc stop at the first crate that fails (installing 1.100.1 here was refused
+  by the session's permission check, so its CI was the referee): pedantic's
+  `map_unwrap_or` on a `.map(f).unwrap_or_default()`, which `.map_or_default(f)` says
+  (stable in 1.99.1 already), 138 of them found by a scan that matches the parentheses
+  and rewritten; nursery's `empty_enums` on cash-core's `PlatformError {}`, a Unix
+  leftover never made or matched, removed with its error variant; a
+  `needless_range_loop` in the 7z reader; two redundant clones in `rar` and `unzip`;
+  rustdoc's `redundant_explicit_links` on 13 of crossterm's `(enum.Event.html)` links;
+  and cargo's new unused-dependency warning on cash-awk's `regex` and cash-core's
+  `async-trait`, both removed. Each round was checked on 1.99.1 before the push; the
+  toolchain pull request then passed every check and merged itself (2026-12-05).
