@@ -1309,8 +1309,7 @@ fn is_office(path: &Path) -> bool {
                           potx potm ppam ppsx ppsm sldx sldm";
     let name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let Some((_, ext)) = name.rsplit_once('.') else {
         return false;
     };

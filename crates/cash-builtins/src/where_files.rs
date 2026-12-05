@@ -337,8 +337,7 @@ fn fits_any(patterns: &[String], name: &str) -> bool {
 /// A file's name folded as Windows folds names.
 fn folded_name(path: &Path) -> String {
     path.file_name()
-        .map(|name| cash_win32::fold::name_key(&name.to_string_lossy()))
-        .unwrap_or_default()
+        .map_or_default(|name| cash_win32::fold::name_key(&name.to_string_lossy()))
 }
 
 fn wildcard(pattern: &str, name: &str) -> bool {

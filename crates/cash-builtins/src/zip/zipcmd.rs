@@ -305,7 +305,7 @@ fn parse(args: &[String], clock: &Clock) -> Result<Options, String> {
                     two
                 } else {
                     k += 1;
-                    letters.get(k - 1).map(char::to_string).unwrap_or_default()
+                    letters.get(k - 1).map_or_default(char::to_string)
                 };
                 let negated = letters.get(k) == Some(&'-');
                 if negated {
@@ -785,11 +785,7 @@ impl<SE: cash_core::ShellExtensions> Zip<'_, SE> {
                         let Item::Copy(index) = item else {
                             return true;
                         };
-                        let name = archive
-                            .entries
-                            .get(*index)
-                            .map(name_text)
-                            .unwrap_or_default();
+                        let name = archive.entries.get(*index).map_or_default(name_text);
                         if given.contains(&name) {
                             true
                         } else {
@@ -842,10 +838,7 @@ impl<SE: cash_core::ShellExtensions> Zip<'_, SE> {
                 }
             }
         }
-        let mut comment = old
-            .as_ref()
-            .map(|(_, a)| a.end.comment.clone())
-            .unwrap_or_default();
+        let mut comment = old.as_ref().map_or_default(|(_, a)| a.end.comment.clone());
         let target = self
             .options
             .output
@@ -901,8 +894,7 @@ impl<SE: cash_core::ShellExtensions> Zip<'_, SE> {
                         for part in parts {
                             let name = part
                                 .file_name()
-                                .map(|n| n.to_string_lossy().into_owned())
-                                .unwrap_or_default();
+                                .map_or_default(|n| n.to_string_lossy().into_owned());
                             self.note(&format!("\tClosing split {name}\n"))?;
                         }
                     }
@@ -1348,8 +1340,7 @@ impl<SE: cash_core::ShellExtensions> Zip<'_, SE> {
                 .view
                 .as_ref()
                 .and_then(|v| v.link_target.as_ref())
-                .map(|t| t.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
+                .map_or_default(|t| t.to_string_lossy().replace('\\', "/"));
             writer.add(
                 &member,
                 Input::File(&mut io::Cursor::new(target.into_bytes())),

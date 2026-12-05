@@ -217,16 +217,12 @@ impl ReadCommand {
         let timeout = timeout_seconds.map(Duration::from_secs_f64);
 
         // Perform the read operation (potentially with timeout).
-        let history: Vec<String> = context
-            .shell
-            .history()
-            .map(|history| {
-                history
-                    .iter()
-                    .map(|item| item.command_line.clone())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let history: Vec<String> = context.shell.history().map_or_default(|history| {
+            history
+                .iter()
+                .map(|item| item.command_line.clone())
+                .collect()
+        });
 
         // Ctrl-C ends the wait for input. With a trap on INT, the trap runs and the read
         // goes on with what it had, as in Bash; without one the read is over, and so is

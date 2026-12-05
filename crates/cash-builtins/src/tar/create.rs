@@ -601,8 +601,7 @@ impl<SE: cash_core::ShellExtensions> Tar<'_, SE> {
                 let target = view
                     .link_target
                     .as_ref()
-                    .map(|t| t.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_default();
+                    .map_or_default(|t| t.to_string_lossy().replace('\\', "/"));
                 member.link = self.transforms.apply(&target, Target::Symlink).into_bytes();
                 member.mode = 0o777;
             }

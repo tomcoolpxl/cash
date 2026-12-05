@@ -497,9 +497,8 @@ impl ArchiveMemberMeta {
             ArchiveFamily::Rar15To40 => self
                 .host_os
                 .and_then(|host| u8::try_from(host).ok())
-                .map(AttrSource::rar15_40)
-                .unwrap_or_default(),
-            ArchiveFamily::Rar50Plus => self.host_os.map(AttrSource::rar50).unwrap_or_default(),
+                .map_or_default(AttrSource::rar15_40),
+            ArchiveFamily::Rar50Plus => self.host_os.map_or_default(AttrSource::rar50),
         }
     }
 

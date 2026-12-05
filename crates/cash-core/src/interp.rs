@@ -628,13 +628,7 @@ fn job_spec_sent_to_background(ao_list: &ast::AndOrList) -> Option<ast::AndOrLis
         .filter(|word| word.value.starts_with('%'))?;
     let mut simple = simple.clone();
     let mut words = vec![ast::CommandPrefixOrSuffixItem::Word(spec.clone())];
-    words.extend(
-        simple
-            .suffix
-            .take()
-            .map(|suffix| suffix.0)
-            .unwrap_or_default(),
-    );
+    words.extend(simple.suffix.take().map_or_default(|suffix| suffix.0));
     simple.word_or_name = Some(match &spec.loc {
         Some(loc) => ast::Word::with_location("bg", loc),
         None => ast::Word::new("bg"),
@@ -2608,8 +2602,8 @@ impl<SE: extensions::ShellExtensions> ExecuteInPipeline<SE> for ast::SimpleComma
             return Ok(result.into());
         }
 
-        let prefix_iter = self.prefix.as_ref().map(|s| s.0.iter()).unwrap_or_default();
-        let suffix_iter = self.suffix.as_ref().map(|s| s.0.iter()).unwrap_or_default();
+        let prefix_iter = self.prefix.as_ref().map_or_default(|s| s.0.iter());
+        let suffix_iter = self.suffix.as_ref().map_or_default(|s| s.0.iter());
         let cmd_name_items = self
             .word_or_name
             .as_ref()

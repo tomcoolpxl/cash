@@ -1074,13 +1074,11 @@ fn encode(charset: Charset, units: &[u16], on: Unconvertible) -> Encoded {
         Charset::Ascii => {
             if on == Unconvertible::Approximate {
                 // Windows' best fit for US-ASCII (`é` as `e`), then its `?`.
-                return codepage::encode(20127, units, true)
-                    .map(|encoded| Encoded {
-                        bytes: encoded.bytes,
-                        failed_at: None,
-                        dropped: false,
-                    })
-                    .unwrap_or_default();
+                return codepage::encode(20127, units, true).map_or_default(|encoded| Encoded {
+                    bytes: encoded.bytes,
+                    failed_at: None,
+                    dropped: false,
+                });
             }
             encode_each(units, on, b"?", |c, out| {
                 if c.is_ascii() {

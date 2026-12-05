@@ -710,8 +710,7 @@ impl Table {
                     self.columns
                         .get(i)
                         .and_then(|c| c.name.as_deref())
-                        .map(|n| n.as_bytes().to_vec())
-                        .unwrap_or_default()
+                        .map_or_default(|n| n.as_bytes().to_vec())
                 },
                 crlf,
             );

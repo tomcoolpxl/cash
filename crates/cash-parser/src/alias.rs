@@ -159,8 +159,9 @@ fn expand_into(
                 }) {
                     let ends_in_blank = text.ends_with([' ', '\t']);
                     let alias_tokens: Vec<Token> = tokenize_str_with_options(&text, options)
-                        .map(|tokens| tokens.into_iter().map(|token| at(token, span)).collect())
-                        .unwrap_or_default();
+                        .map_or_default(|tokens| {
+                            tokens.into_iter().map(|token| at(token, span)).collect()
+                        });
                     expanding.push(word.clone());
                     // The first word of an alias's text is looked up in its turn, wherever
                     // the alias stood.

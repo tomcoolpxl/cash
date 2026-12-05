@@ -212,14 +212,11 @@ impl Walk {
 
     /// The name `path`, under the root, is shown by.
     fn shown(&self, path: &Path) -> String {
-        let below: Vec<String> = path
-            .strip_prefix(&self.root)
-            .map(|rest| {
-                rest.components()
-                    .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let below: Vec<String> = path.strip_prefix(&self.root).map_or_default(|rest| {
+            rest.components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect()
+        });
         join_shown(&self.shown, &below.join("/"))
     }
 

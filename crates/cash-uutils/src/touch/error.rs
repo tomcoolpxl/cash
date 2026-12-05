@@ -5,8 +5,8 @@
 
 // spell-checker:ignore (misc) uioerror
 
-use filetime::FileTime;
 use std::path::PathBuf;
+use std::time::SystemTime;
 use thiserror::Error;
 use uucore::display::Quotable;
 use uucore::error::{UError, UIoError};
@@ -20,8 +20,8 @@ pub enum TouchError {
     InvalidDateFormat(String),
 
     /// The source time couldn't be converted to a [`jiff::Zoned`]
-    #[error("{}", translate!("touch-error-invalid-filetime", "time" => .0))]
-    InvalidFiletime(FileTime),
+    #[error("{}", translate!("touch-error-invalid-filetime", "time" => unix_seconds(*.0)))]
+    InvalidFiletime(SystemTime),
 
     /// The reference file's attributes could not be found or read
     #[error("{}", translate!("touch-error-reference-file-inaccessible", "path" => .0.quote(), "error" => to_uioerror(.1)))]
@@ -42,6 +42,17 @@ pub enum TouchError {
         index: usize,
         error: Box<dyn UError>,
     },
+}
+
+/// A time as seconds from the Unix epoch, `1.500000000s`.
+fn unix_seconds(time: SystemTime) -> String {
+    match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => format!("{}.{:09}s", after.as_secs(), after.subsec_nanos()),
+        Err(before) => {
+            let before = before.duration();
+            format!("-{}.{:09}s", before.as_secs(), before.subsec_nanos())
+        }
+    }
 }
 
 fn to_uioerror(err: &std::io::Error) -> UIoError {

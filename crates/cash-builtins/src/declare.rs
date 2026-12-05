@@ -259,8 +259,7 @@ fn defined_at(
         context
             .shell
             .current_shell_name()
-            .map(|name| name.into_owned())
-            .unwrap_or_default()
+            .map_or_default(|name| name.into_owned())
     } else {
         source.source.clone()
     };

@@ -1205,7 +1205,7 @@ impl Rar5 {
             algo_mask: 0,
             dict_max: [0; 2],
         };
-        let dir = path.parent().map(Path::to_path_buf).unwrap_or_default();
+        let dir = path.parent().map_or_default(Path::to_path_buf);
         let mut names: Option<VolumeName> = None;
         let mut prev_split: Option<usize> = None;
         let mut prev_main: Option<usize> = None;
@@ -1218,8 +1218,7 @@ impl Rar5 {
                     VolumeName::new(
                         &path
                             .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default(),
+                            .map_or_default(|n| n.to_string_lossy().into_owned()),
                         true,
                     )
                 });
@@ -1435,8 +1434,7 @@ impl Rar5 {
                 let name = item
                     .extra
                     .get(link.name_offset..link.name_offset + link.name_len)
-                    .map(until_nul)
-                    .unwrap_or_default();
+                    .map_or_default(until_nul);
                 let key = (item.version, name);
                 if key != own
                     && let Some(&j) = last.get(&key)
@@ -1731,10 +1729,9 @@ impl Rar5 {
         let last = &self.items[r.last];
         let plus = |b: bool| if b { "+" } else { "-" }.to_owned();
         let mut path = if item.is_stm() {
-            let mut s = r
-                .parent
-                .map(|p| String::from_utf8_lossy(&self.items[self.refs[p].item].name).into_owned())
-                .unwrap_or_default();
+            let mut s = r.parent.map_or_default(|p| {
+                String::from_utf8_lossy(&self.items[self.refs[p].item].name).into_owned()
+            });
             let name = item.alt_stream_name().unwrap_or_default();
             if !name.starts_with(':') {
                 s.push(':');
@@ -1773,8 +1770,7 @@ impl Rar5 {
             .infos
             .get(item.vol_index)
             .filter(|i| i.is_volume())
-            .map(|i| i.vol_index().to_string())
-            .unwrap_or_default();
+            .map_or_default(|i| i.vol_index().to_string());
         let mut characteristics = Vec::new();
         if item.acl.is_some() {
             characteristics.push("ACL".to_owned());
@@ -1791,13 +1787,12 @@ impl Rar5 {
         let checksum = item
             .blake_offset()
             .and_then(|at| item.extra.get(at..at + 32))
-            .map(|digest| {
+            .map_or_default(|digest| {
                 digest.iter().fold(String::new(), |mut hex, b| {
                     let _ = write!(hex, "{b:02x}");
                     hex
                 })
-            })
-            .unwrap_or_default();
+            });
         let mut stamps = [modified, created, accessed];
         let mut listed = Item {
             path,
@@ -1863,8 +1858,7 @@ impl Rar5 {
                 Prop::NtSecurity,
                 item.acl
                     .and_then(|i| self.acls.get(i))
-                    .map(|acl| nt_secure_text(acl))
-                    .unwrap_or_default(),
+                    .map_or_default(|acl| nt_secure_text(acl)),
             ),
         ];
         listed

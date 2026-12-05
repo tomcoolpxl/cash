@@ -13,14 +13,11 @@ use std::process;
 
 fn main() {
     let mut args: Vec<OsString> = std::env::args_os().collect();
-    let exe_name = args
-        .first()
-        .map(|arg| {
-            Path::new(arg)
-                .file_stem()
-                .map_or_else(OsString::new, OsString::from)
-        })
-        .unwrap_or_default();
+    let exe_name = args.first().map_or_default(|arg| {
+        Path::new(arg)
+            .file_stem()
+            .map_or_else(OsString::new, OsString::from)
+    });
 
     let util_name = if exe_name.as_encoded_bytes().ends_with(b"diffutils") {
         if args.len() < 2 {

@@ -246,8 +246,7 @@ impl BacktrackingMatcher {
             .ok()
             .and_then(|mut last| last.take())
             .filter(|(last_text, _)| last_text == text)
-            .map(|(_, memo)| memo)
-            .unwrap_or_default();
+            .map_or_default(|(_, memo)| memo);
         let mut run = Run {
             text,
             boundaries: text

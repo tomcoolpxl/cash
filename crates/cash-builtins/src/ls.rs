@@ -3178,10 +3178,7 @@ impl Dired {
     /// style, as GNU ls ends `--dired` output.
     fn write_end(&self, out: &mut impl Write, quoting: QuotingStyle) -> std::io::Result<()> {
         for (label, places) in [("//DIRED//", &self.names), ("//SUBDIRED//", &self.subdirs)] {
-            let places = places
-                .lock()
-                .map(|places| places.clone())
-                .unwrap_or_default();
+            let places = places.lock().map_or_default(|places| places.clone());
             if !places.is_empty() {
                 let numbers: Vec<String> = places.iter().map(u64::to_string).collect();
                 writeln!(out, "{label} {}", numbers.join(" "))?;

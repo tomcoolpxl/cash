@@ -749,8 +749,7 @@ pub fn parse_params(args: &[OsString]) -> Result<Request, Refusal> {
                     .iter()
                     .rev()
                     .find(|w| w.to_string_lossy().starts_with('-'))
-                    .map(|w| w.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                    .map_or_default(|w| w.to_string_lossy().into_owned());
                 let word = word.split('=').next().unwrap_or_default().to_owned();
                 return Err(Refusal::Usage(format!(
                     "option {} is not supported by cash's diff",

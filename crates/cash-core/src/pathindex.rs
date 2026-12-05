@@ -265,17 +265,15 @@ impl PathIndex {
 
 impl Listing {
     fn read(dir: &Path, modified: Option<SystemTime>) -> Self {
-        let mut spelled: Vec<(String, String)> = std::fs::read_dir(dir)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    // A directory is never a command, even one named like a program.
-                    .filter(|entry| entry.file_type().is_ok_and(|t| !t.is_dir()))
-                    .filter_map(|entry| entry.file_name().into_string().ok())
-                    .map(|name| (fold(&name), name))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mut spelled: Vec<(String, String)> = std::fs::read_dir(dir).map_or_default(|entries| {
+            entries
+                .flatten()
+                // A directory is never a command, even one named like a program.
+                .filter(|entry| entry.file_type().is_ok_and(|t| !t.is_dir()))
+                .filter_map(|entry| entry.file_name().into_string().ok())
+                .map(|name| (fold(&name), name))
+                .collect()
+        });
         spelled.sort_unstable();
         let names = spelled.iter().map(|(folded, _)| folded.clone()).collect();
 

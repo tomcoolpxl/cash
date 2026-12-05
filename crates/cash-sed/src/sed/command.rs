@@ -351,13 +351,13 @@ impl ReplacementTemplate {
                 ReplacementPart::Literal(s) => case.append(&mut result, s, mode),
 
                 ReplacementPart::WholeMatch => {
-                    let text = caps.get(0)?.map(|m| m.as_bytes()).unwrap_or_default();
+                    let text = caps.get(0)?.map_or_default(|m| m.as_bytes());
                     case.append(&mut result, text, mode);
                 }
 
                 ReplacementPart::Group(n) => {
                     let i = *n as usize;
-                    let text = caps.get(i)?.map(|m| m.as_bytes()).unwrap_or_default();
+                    let text = caps.get(i)?.map_or_default(|m| m.as_bytes());
                     case.append(&mut result, text, mode);
                 }
 

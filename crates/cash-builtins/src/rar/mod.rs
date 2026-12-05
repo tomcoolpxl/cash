@@ -441,8 +441,7 @@ fn default_switches<SE: cash_core::ShellExtensions>(
         let command = args
             .iter()
             .find(|a| !a.starts_with('-'))
-            .map(|a| a.to_ascii_lowercase())
-            .unwrap_or_default();
+            .map_or_default(|a| a.to_ascii_lowercase());
         if let Ok(bytes) = std::fs::read(cmdline::ini_path(&appdata)) {
             let text = decode_text(&bytes);
             for line in cmdline::ini_switches(&text, &command) {

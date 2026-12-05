@@ -1410,11 +1410,11 @@ fn listed_item(item: &TarItem) -> Item {
         ),
         (
             Prop::DeviceMajor,
-            item.dev_major.map(|v| v.to_string()).unwrap_or_default(),
+            item.dev_major.map_or_default(|v| v.to_string()),
         ),
         (
             Prop::DeviceMinor,
-            item.dev_minor.map(|v| v.to_string()).unwrap_or_default(),
+            item.dev_minor.map_or_default(|v| v.to_string()),
         ),
     ];
     if (item.is_symlink() || item.is_hardlink()) && !item.link_name.is_empty() {

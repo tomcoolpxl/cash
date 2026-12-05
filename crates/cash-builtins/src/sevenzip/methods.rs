@@ -411,12 +411,7 @@ impl Settings {
         if let FilterSetting::Fixed(_) = self.filter {
             names.push(("filter".to_owned(), Vec::new()));
         }
-        let params = |i: usize| {
-            self.methods
-                .get(i)
-                .map(|m| m.params.clone())
-                .unwrap_or_default()
-        };
+        let params = |i: usize| self.methods.get(i).map_or_default(|m| m.params.clone());
         names.extend(
             self.method_names()
                 .into_iter()
@@ -537,8 +532,7 @@ impl Settings {
             let params = self
                 .methods
                 .get(index)
-                .map(|m| m.params.as_slice())
-                .unwrap_or_default();
+                .map_or_default(|m| m.params.as_slice());
             chain.push(self.config(name, params, reduce)?);
         }
         if let FilterSetting::Fixed(fixed) = self.filter {

@@ -13,10 +13,10 @@ use std::ffi::OsString;
 use std::fmt::Display;
 use std::fs::{self, Metadata, OpenOptions, Permissions};
 use std::path::{Path, PathBuf, StripPrefixError};
+use std::time::SystemTime;
 use std::{fmt, io};
 
 use clap::{Arg, ArgAction, ArgMatches, Command, builder::ValueParser, value_parser};
-use filetime::FileTime;
 use indicatif::{ProgressBar, ProgressStyle};
 use thiserror::Error;
 
@@ -794,8 +794,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
 
     let paths: Vec<PathBuf> = matches
         .get_many::<OsString>(options::PATHS)
-        .map(|v| v.map(PathBuf::from).collect())
-        .unwrap_or_default();
+        .map_or_default(|v| v.map(PathBuf::from).collect());
 
     let (sources, target) = parse_path_args(paths, &options)?;
 
@@ -1617,20 +1616,16 @@ impl OverwriteMode {
 /// but ignore any failure to do that and print no corresponding diagnostic."
 /// Returns the source's last access and modification times.
 ///
-/// `filetime::FileTime::from_last_{access,modification}_time` panics on
-/// WASI (the `filetime` crate has no WASI-specific backend and falls back
-/// to its unimplemented generic wasm one). `Metadata::accessed`/`modified`
-/// are stable and WASI-backed, so use those instead there.
-// On non-wasi targets this can never fail, but the wasi branch below can.
-#[allow(clippy::unnecessary_wraps)]
-fn source_times(source_metadata: &Metadata, context: &str) -> CopyResult<(FileTime, FileTime)> {
-    {
-        let _ = context;
-        Ok((
-            FileTime::from_last_access_time(source_metadata),
-            FileTime::from_last_modification_time(source_metadata),
-        ))
-    }
+/// cash: std's `Metadata::accessed` and `modified`, where uutils has the `filetime`
+/// crate, which since 0.2.30 only wraps them and marks itself deprecated.
+fn source_times(source_metadata: &Metadata, context: &str) -> CopyResult<(SystemTime, SystemTime)> {
+    let time_of = |time: io::Result<SystemTime>| {
+        time.map_err(|e| CpError::IoErrContext(e, context.to_owned()))
+    };
+    Ok((
+        time_of(source_metadata.accessed())?,
+        time_of(source_metadata.modified())?,
+    ))
 }
 
 fn handle_preserve<F: Fn() -> CopyResult<()>>(p: Preserve, f: F) -> CopyResult<()> {
@@ -1652,13 +1647,17 @@ fn handle_preserve<F: Fn() -> CopyResult<()>>(p: Preserve, f: F) -> CopyResult<(
     Ok(())
 }
 
+fn file_times(atime: SystemTime, mtime: SystemTime) -> fs::FileTimes {
+    fs::FileTimes::new().set_accessed(atime).set_modified(mtime)
+}
+
 /// Sets a copy's times, with its read-only attribute lifted while they are set and put
 /// back after.
 ///
 /// cash: Windows sets no time on a read-only file, and the copy of a read-only file is
 /// made read-only before its times are set, so `cp -p` of one made the copy and then
 /// failed with `Access is denied`; Git Bash's succeeds.
-fn set_times_of_copy(dest: &Path, atime: FileTime, mtime: FileTime) -> io::Result<()> {
+fn set_times_of_copy(dest: &Path, atime: SystemTime, mtime: SystemTime) -> io::Result<()> {
     let mut permissions = fs::metadata(dest)?.permissions();
     let read_only = permissions.readonly();
     if read_only {
@@ -1669,7 +1668,7 @@ fn set_times_of_copy(dest: &Path, atime: FileTime, mtime: FileTime) -> io::Resul
         permissions.set_readonly(false);
         fs::set_permissions(dest, permissions.clone())?;
     }
-    let set = filetime::set_file_times(dest, atime, mtime);
+    let set = fs::set_times(dest, file_times(atime, mtime));
     if read_only {
         permissions.set_readonly(true);
         fs::set_permissions(dest, permissions)?;
@@ -1688,7 +1687,7 @@ fn date_copy_now(dest: &Path, attributes: &Attributes) -> CopyResult<()> {
         return Ok(());
     }
     if fs::symlink_metadata(dest).is_ok_and(|metadata| metadata.is_file()) {
-        let now = FileTime::now();
+        let now = SystemTime::now();
         set_times_of_copy(dest, now, now)?;
     }
     Ok(())
@@ -1750,14 +1749,14 @@ pub(crate) fn copy_attributes(
 
     handle_preserve(attributes.timestamps, || -> CopyResult<()> {
         let (atime, mtime) = source_times(&source_metadata, context)?;
-        // `set_file_times` opens the destination (O_RDONLY) before calling
+        // `fs::set_times` opens the destination (O_RDONLY) before calling
         // futimens; opening a FIFO or device with no peer blocks forever, and a
         // socket cannot be opened at all. For symlinks and these special files
         // use the path-based, no-follow variant, which sets the times via
         // utimensat without opening.
         let no_open = dest.is_symlink();
         if no_open {
-            filetime::set_symlink_file_times(dest, atime, mtime)?;
+            fs::set_times_nofollow(dest, file_times(atime, mtime))?;
         } else {
             set_times_of_copy(dest, atime, mtime)?;
         }

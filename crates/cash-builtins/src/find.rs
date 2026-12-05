@@ -863,8 +863,7 @@ fn matches(test: &Test, visit: &Visit<'_>) -> bool {
                 Subject::BaseName => visit
                     .path
                     .file_name()
-                    .map(|name| name.to_string_lossy().to_string())
-                    .unwrap_or_default(),
+                    .map_or_default(|name| name.to_string_lossy().to_string()),
                 Subject::WholePath => visit.rendered.clone(),
             };
             pattern.exactly_matches(value.as_str()).unwrap_or(false)

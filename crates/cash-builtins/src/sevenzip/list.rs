@@ -48,7 +48,7 @@ fn right(text: &str, width: usize) -> String {
 }
 
 fn number(value: Option<u64>, width: usize) -> String {
-    right(&value.map(|v| v.to_string()).unwrap_or_default(), width)
+    right(&value.map_or_default(|v| v.to_string()), width)
 }
 
 #[expect(
@@ -295,8 +295,8 @@ fn technical<SE: cash_core::ShellExtensions>(
     for prop in props {
         let value = match prop {
             Prop::Path => item.path.replace('\\', "/"),
-            Prop::Size => item.size.map(|v| v.to_string()).unwrap_or_default(),
-            Prop::PackedSize => item.packed.map(|v| v.to_string()).unwrap_or_default(),
+            Prop::Size => item.size.map_or_default(|v| v.to_string()),
+            Prop::PackedSize => item.packed.map_or_default(|v| v.to_string()),
             Prop::Modified => item.modified.map_or_else(String::new, |t| {
                 text::time_ns(&env.zone, t, item.time_extra[0], item.time_digits[0])
             }),
@@ -308,17 +308,16 @@ fn technical<SE: cash_core::ShellExtensions>(
             }),
             Prop::Anti => if item.anti { "+" } else { "-" }.to_owned(),
             Prop::Attributes => text::attributes_long(item.attrib.unwrap_or(0), item.is_dir),
-            Prop::Crc => item.crc.map(|c| format!("{c:08X}")).unwrap_or_default(),
+            Prop::Crc => item.crc.map_or_default(|c| format!("{c:08X}")),
             Prop::Encrypted => if item.encrypted { "+" } else { "-" }.to_owned(),
             Prop::Method => item.method.clone().unwrap_or_default(),
-            Prop::Block => item.block.map(|b| b.to_string()).unwrap_or_default(),
+            Prop::Block => item.block.map_or_default(|b| b.to_string()),
             Prop::HostOs => item.host_os.clone().unwrap_or_default(),
             other => item
                 .extra
                 .iter()
                 .find(|(prop, _)| *prop == *other)
-                .map(|(_, value)| value.clone())
-                .unwrap_or_default(),
+                .map_or_default(|(_, value)| value.clone()),
         };
         let _ = writeln!(out, "{} = {value}", prop.name());
     }

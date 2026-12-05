@@ -147,15 +147,13 @@ fn is_reserved_device(name: &str) -> bool {
 
 /// The names a manifest lists.
 fn read_manifest(dir: &Path) -> BTreeSet<String> {
-    std::fs::read_to_string(dir.join(MANIFEST))
-        .map(|text| {
-            text.lines()
-                .map(str::trim)
-                .filter(|line| !line.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
+    std::fs::read_to_string(dir.join(MANIFEST)).map_or_default(|text| {
+        text.lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    })
 }
 
 fn write_manifest(dir: &Path, names: &BTreeSet<String>) -> Result<(), String> {
@@ -352,8 +350,7 @@ fn remove_or_set_aside(link: &Path) -> std::io::Result<bool> {
     };
     let name = link
         .file_name()
-        .map(|name| name.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|name| name.to_string_lossy().into_owned());
     let free = (1..1000)
         .map(|n| link.with_file_name(format!("{name}{SET_ASIDE}{n}")))
         .find(|aside| !aside.exists());

@@ -503,8 +503,7 @@ mod tests {
     fn lines(shell: &crate::Shell) -> Vec<String> {
         shell
             .history()
-            .map(|h| h.iter().map(|item| item.command_line.clone()).collect())
-            .unwrap_or_default()
+            .map_or_default(|h| h.iter().map(|item| item.command_line.clone()).collect())
     }
 
     #[tokio::test]

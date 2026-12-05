@@ -1202,8 +1202,7 @@ fn edit_copy(temp: &Path, original: &Path, contents: &[u8]) -> std::io::Result<s
     );
     let extension = original
         .extension()
-        .map(|extension| format!(".{}", extension.to_string_lossy()))
-        .unwrap_or_default();
+        .map_or_default(|extension| format!(".{}", extension.to_string_lossy()));
     let seed = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |since| since.subsec_nanos())

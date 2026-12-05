@@ -319,8 +319,7 @@ fn table(text: &mut String, items: &[&Item], opened: &open::Opened, verbose: boo
     let volume = opened
         .facts
         .end_volume
-        .map(|number| format!("volume {}", number + 1))
-        .unwrap_or_default();
+        .map_or_default(|number| format!("volume {}", number + 1));
     if verbose {
         let _ = write!(text, "  {volume:<28}");
     } else {

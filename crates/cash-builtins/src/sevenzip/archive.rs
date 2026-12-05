@@ -408,8 +408,7 @@ pub(super) fn open_stdin(
     opened.tail = 0;
     let spool_name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     let made = super::streams::default_name(&spool_name, kind);
     for item in &mut opened.items {
         if item.path == made {
@@ -775,8 +774,7 @@ fn open_at(
     // GetItem_DefaultPath: a file without a name takes the archive's, less its extension.
     let file_name = path
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|n| n.to_string_lossy().into_owned());
     for item in &mut opened.items {
         if item.path.is_empty() && !item.is_dir {
             item.path = super::streams::default_name(&file_name, opened.kind);

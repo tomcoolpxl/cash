@@ -1034,12 +1034,10 @@ fn build_options(
 
     let col_sep_for_printing = column_mode_options.as_ref().map_or_else(
         || {
-            merge_files_print
-                .map(|_k| {
-                    given_separator
-                        .map_or_else(|| DEFAULT_COLUMN_SEPARATOR.to_string(), ToString::to_string)
-                })
-                .unwrap_or_default()
+            merge_files_print.map_or_default(|_k| {
+                given_separator
+                    .map_or_else(|| DEFAULT_COLUMN_SEPARATOR.to_string(), ToString::to_string)
+            })
         },
         |i| i.column_separator.clone(),
     );

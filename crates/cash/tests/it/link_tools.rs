@@ -384,8 +384,7 @@ fn the_tools_system32_also_has_are_named() {
     let named: Vec<&str> = stdout
         .split_once("  note: System32 has its own ")
         .and_then(|(_, rest)| rest.split_once(". Windows puts the user PATH after the machine's"))
-        .map(|(names, _)| names.split(", ").collect())
-        .unwrap_or_default();
+        .map_or_default(|(names, _)| names.split(", ").collect());
     // Every Windows has these three.
     for tool in ["sort", "find", "timeout"] {
         assert!(named.contains(&tool), "{tool} not named: {stdout}");

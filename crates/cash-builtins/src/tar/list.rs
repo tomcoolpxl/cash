@@ -521,8 +521,7 @@ impl<SE: cash_core::ShellExtensions> Tar<'_, SE> {
             Kind::Symlink => {
                 let stored = view
                     .link_target
-                    .map(|t| t.to_string_lossy().replace('\\', "/"))
-                    .unwrap_or_default();
+                    .map_or_default(|t| t.to_string_lossy().replace('\\', "/"));
                 if view.kind != unix::Kind::Symlink || stored.as_bytes() != member.link {
                     self.differs(&shown, "Symlink differs")?;
                 }

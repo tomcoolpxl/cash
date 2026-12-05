@@ -372,7 +372,7 @@ fn keyword_pages() -> impl Iterator<Item = &'static Page> {
 fn keyword_synopsis(name: &str, page: &Page) -> String {
     let lines: Vec<&str> = page
         .section(cash_man::page::Heading::Syntax)
-        .map(|section| {
+        .map_or_default(|section| {
             section
                 .body
                 .lines()
@@ -380,8 +380,7 @@ fn keyword_synopsis(name: &str, page: &Page) -> String {
                 .take_while(|line| !line.trim().is_empty())
                 .map(str::trim)
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     let starts_with = |line: &str, word: &str| {
         line.strip_prefix(word)
             .is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
@@ -475,8 +474,7 @@ fn hidden_windows_program(name: &str) -> Option<std::path::PathBuf> {
 fn hiding_note(name: &str, program: &std::path::Path) -> String {
     let file = program
         .file_name()
-        .map(|file| file.to_string_lossy().into_owned())
-        .unwrap_or_default();
+        .map_or_default(|file| file.to_string_lossy().into_owned());
     format!(
         "Windows has a program of the same name, `{}`. Inside cash, `{name}` runs this \
          builtin; to run the Windows one, give its path: `\"$SYSTEMROOT/System32/{file}\"`.",
@@ -746,8 +744,7 @@ fn general_help<SE: cash_core::ShellExtensions>(
             hidden.push(
                 program
                     .file_name()
-                    .map(|file| file.to_string_lossy().into_owned())
-                    .unwrap_or_default(),
+                    .map_or_default(|file| file.to_string_lossy().into_owned()),
             );
             "+"
         } else {

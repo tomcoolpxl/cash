@@ -319,8 +319,7 @@ fn resolve(options: &Options) -> Result<Target, Stop> {
     }
     let found: Vec<IpAddr> = (options.destination.as_str(), 0)
         .to_socket_addrs()
-        .map(|addrs| addrs.map(|a| a.ip()).collect())
-        .unwrap_or_default();
+        .map_or_default(|addrs| addrs.map(|a| a.ip()).collect());
     if found.is_empty() {
         return Err(Stop::usage(format!(
             "ping: {}: Name or service not known",
@@ -469,7 +468,7 @@ fn report(
                 } else {
                     from.to_string()
                 };
-                let ttl = ttl.map(|t| format!(" ttl={t}")).unwrap_or_default();
+                let ttl = ttl.map_or_default(|t| format!(" ttl={t}"));
                 let bell = if options.audible { "\x07" } else { "" };
                 println!(
                     "{bell}{prefix}{bytes} bytes from {who}: icmp_seq={seq}{ttl} time={} ms",

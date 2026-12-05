@@ -203,9 +203,7 @@ pub fn parse_params(args: &[OsString]) -> Result<Request, String> {
             }
             Item::Option { id, value, .. } => (id, value),
         };
-        let text = value
-            .map(|v| v.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let text = value.map_or_default(|v| v.to_string_lossy().into_owned());
         match id {
             "help" => return Ok(Request::Help),
             "version" => return Ok(Request::Version),

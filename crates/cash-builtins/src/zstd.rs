@@ -1328,8 +1328,7 @@ impl<SE: cash_core::ShellExtensions> Run<'_, SE> {
         if let Some(dir) = &self.options.out_dir_mirror {
             let parent = Path::new(source)
                 .parent()
-                .map(|p| p.to_string_lossy().replace('\\', "/"))
-                .unwrap_or_default();
+                .map_or_default(|p| p.to_string_lossy().replace('\\', "/"));
             let parent = parent.trim_start_matches("./").trim_start_matches('/');
             let directory = if parent.is_empty() {
                 dir.trim_end_matches(['/', '\\']).to_owned()
@@ -1702,7 +1701,7 @@ impl<SE: cash_core::ShellExtensions> Run<'_, SE> {
             let size = self.decompress_frames(source, input, &mut output, false)?;
             let transfer = metadata.as_ref().filter(|m| m.is_file());
             if let Some(size) = size {
-                let times = transfer.map(times_of).unwrap_or_default();
+                let times = transfer.map_or_default(times_of);
                 let read_only = transfer.is_some_and(|m| m.permissions().readonly());
                 if let Err(e) = output.finish(times, read_only, false) {
                     self.say(1, &format!("zstd: {out_name}: {} \n", strerror(&e)))?;

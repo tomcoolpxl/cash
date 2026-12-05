@@ -155,16 +155,13 @@ fn tree_or_alone(pid: u32) -> Vec<u32> {
 /// once Windows had given its pid to another process, and `kill 0` signalled that one.
 #[must_use]
 pub fn roots() -> Vec<u32> {
-    registry()
-        .lock()
-        .map(|registry| {
-            registry
-                .iter()
-                .filter(|&(&pid, tree)| tree.root_is_running(pid))
-                .map(|(&pid, _)| pid)
-                .collect()
-        })
-        .unwrap_or_default()
+    registry().lock().map_or_default(|registry| {
+        registry
+            .iter()
+            .filter(|&(&pid, tree)| tree.root_is_running(pid))
+            .map(|(&pid, _)| pid)
+            .collect()
+    })
 }
 
 /// Drop the job for a process that has exited, releasing its handle.
@@ -182,8 +179,7 @@ pub fn forget(pid: u32) {
 pub fn release_all() {
     let trees: Vec<Tree> = registry()
         .lock()
-        .map(|mut r| r.drain().map(|(_, tree)| tree).collect())
-        .unwrap_or_default();
+        .map_or_default(|mut r| r.drain().map(|(_, tree)| tree).collect());
     for tree in trees {
         tree.job.release();
     }
