@@ -26,7 +26,3 @@ pub(crate) mod users;
 pub(crate) fn render_canonical_path(path: &str) -> String {
     cash_win32::path::render(&cash_win32::path::accept_path(path))
 }
-
-/// Platform-specific errors.
-#[derive(Debug, thiserror::Error)]
-pub enum PlatformError {}

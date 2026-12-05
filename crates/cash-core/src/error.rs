@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::{Shell, ShellFd, extensions, results, sys};
+use crate::{Shell, ShellFd, extensions, results};
 
 /// Unified error type for this crate. Contains just a kind for now,
 /// but will be extended later with additional context.
@@ -268,10 +268,6 @@ pub enum ErrorKind {
     /// An invalid signal was referenced.
     #[error("{0}: invalid signal specification")]
     InvalidSignal(String),
-
-    /// A platform error occurred.
-    #[error("platform error: {0}")]
-    PlatformError(#[from] sys::PlatformError),
 
     /// An invalid umask was provided.
     #[error("{0}")]
