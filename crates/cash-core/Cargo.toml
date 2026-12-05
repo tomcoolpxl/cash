@@ -23,7 +23,6 @@ serde = ["dep:serde", "cash-parser/serde", "rpds/serde", "jiff/serde"]
 
 [dependencies]
 async-recursion = "1.1.1"
-async-trait = "0.1.89"
 cash-parser = { workspace = true }
 bon = { workspace = true }
 cached = { workspace = true }
