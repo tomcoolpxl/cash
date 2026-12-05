@@ -399,7 +399,7 @@ fn renames<SE: cash_core::ShellExtensions>(
                     from
                 };
                 rar.console.msg(&format!("\nRenaming {old} to {new}"));
-                renames.push((member.meta.name.clone(), stored(&new, legacy)));
+                renames.push((member.meta.name, stored(&new, legacy)));
                 break;
             }
         }
