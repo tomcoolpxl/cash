@@ -1132,7 +1132,7 @@ impl<SE: cash_core::ShellExtensions> Unzip<'_, SE> {
                 continue;
             }
             let line = format!("{}: {}  ", verb(read::real_method(&entry)), pad(&shown, 22));
-            let mut output = match Replacement::create(path.clone()) {
+            let mut output = match Replacement::create(path) {
                 Ok(output) => output,
                 Err(e) => {
                     self.say.err(&format!(
