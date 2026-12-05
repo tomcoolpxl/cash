@@ -22,11 +22,7 @@ const TIME_WIDTH: usize = 16;
 fn time_string(when: Option<SystemTime>) -> String {
     when.map_or_else(
         || "?".to_owned(),
-        |when| {
-            chrono::DateTime::<chrono::Local>::from(when)
-                .format("%Y-%m-%d %H:%M")
-                .to_string()
-        },
+        |when| cash_core::timefmt::Zone::Local.format_system_time(when, "%Y-%m-%d %H:%M"),
     )
 }
 

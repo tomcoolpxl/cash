@@ -550,7 +550,7 @@ dependencies = [
 
 [[package]]
 name = "cash"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -578,7 +578,7 @@ dependencies = [
 
 [[package]]
 name = "cash-archive"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "aes",
  "aho-corasick",
@@ -602,7 +602,7 @@ dependencies = [
 
 [[package]]
 name = "cash-awk"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-win32",
  "clap",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "cash-bc"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "bigdecimal",
  "clap",
@@ -626,7 +626,7 @@ dependencies = [
 
 [[package]]
 name = "cash-builtins"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "blake2s_simd",
@@ -640,7 +640,6 @@ dependencies = [
  "cash-sed",
  "cash-sextant",
  "cash-win32",
- "chrono",
  "clap",
  "crc",
  "crc32fast",
@@ -653,6 +652,7 @@ dependencies = [
  "grep-regex",
  "grep-searcher",
  "itertools 0.15.0",
+ "jiff",
  "lscolors",
  "md-5 0.11.0",
  "nu-ansi-term",
@@ -676,7 +676,7 @@ dependencies = [
 
 [[package]]
 name = "cash-core"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "async-recursion",
@@ -685,8 +685,6 @@ dependencies = [
  "cached",
  "cash-parser",
  "cash-win32",
- "chrono",
- "chrono-tz",
  "clap",
  "color-print",
  "fancy-regex 0.20.0",
@@ -694,6 +692,7 @@ dependencies = [
  "hostname",
  "inherent",
  "itertools 0.15.0",
+ "jiff",
  "normalize-path",
  "pretty_assertions",
  "rand 0.10.3",
@@ -712,7 +711,7 @@ dependencies = [
 
 [[package]]
 name = "cash-coreutils-builtins"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-uutils",
  "uu_arch",
@@ -785,14 +784,13 @@ dependencies = [
 
 [[package]]
 name = "cash-diffutils"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-getopt",
  "cash-win32",
- "chrono",
- "chrono-tz",
  "glob",
  "itoa",
+ "jiff",
  "pretty_assertions",
  "regex",
  "same-file",
@@ -802,7 +800,7 @@ dependencies = [
 
 [[package]]
 name = "cash-figlet"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-archive",
  "unicode-width 0.2.3",
@@ -810,11 +808,11 @@ dependencies = [
 
 [[package]]
 name = "cash-getopt"
-version = "2.5.3"
+version = "2.5.4"
 
 [[package]]
 name = "cash-interactive"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "bon",
  "cash-builtins",
@@ -840,7 +838,7 @@ dependencies = [
 
 [[package]]
 name = "cash-man"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-picker",
  "flate2",
@@ -849,7 +847,7 @@ dependencies = [
 
 [[package]]
 name = "cash-parser"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "bon",
@@ -871,7 +869,7 @@ dependencies = [
 
 [[package]]
 name = "cash-picker"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-win32",
  "crossterm",
@@ -884,14 +882,14 @@ dependencies = [
 
 [[package]]
 name = "cash-reedline"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "cash-win32",
- "chrono",
  "crossterm",
  "fd-lock",
  "gethostname",
  "itertools 0.15.0",
+ "jiff",
  "nu-ansi-term",
  "pretty_assertions",
  "rstest",
@@ -908,7 +906,7 @@ dependencies = [
 
 [[package]]
 name = "cash-sed"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "assert_fs",
  "cash-win32",
@@ -927,14 +925,14 @@ dependencies = [
 
 [[package]]
 name = "cash-sextant"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "crossterm",
 ]
 
 [[package]]
 name = "cash-shell"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "cash-awk",
@@ -971,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "cash-test-harness"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "assert_cmd",
@@ -991,7 +989,7 @@ dependencies = [
 
 [[package]]
 name = "cash-uutils"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "bigdecimal",
  "cash-win32",
@@ -1026,8 +1024,9 @@ dependencies = [
 
 [[package]]
 name = "cash-win32"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
+ "jiff",
  "proptest",
  "tempfile",
  "unicode-width 0.2.3",
@@ -1090,21 +1089,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
 dependencies = [
  "iana-time-zone",
- "js-sys",
  "num-traits",
- "serde",
- "wasm-bindgen",
  "windows-link",
-]
-
-[[package]]
-name = "chrono-tz"
-version = "0.10.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a6139a8597ed92cf816dfb33f5dd6cf0bb93a6adc938f11039f371bc5bcd26c3"
-dependencies = [
- "chrono",
- "phf",
 ]
 
 [[package]]
@@ -3665,28 +3651,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "phf"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "913273894cec178f401a31ec4b656318d95473527be05c0752cc41cdc32be8b7"
-dependencies = [
- "phf_shared",
-]
-
-[[package]]
-name = "phf_shared"
-version = "0.12.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "06005508882fb681fd97892ecff4b7fd0fee13ef1aa569f8695dae7ab9099981"
-dependencies = [
- "siphasher",
-]
-
-[[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
 
 [[package]]
 name = "platform-info"
@@ -4499,12 +4467,6 @@ checksum = "d2f8bec09ae8fae0f4f265a4559a9334be3929d8504e9b536df0a41302bd1733"
 dependencies = [
  "bstr",
 ]
-
-[[package]]
-name = "siphasher"
-version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "33f4fe9184a62d842c9ef383018f3306d8ba224fd9d836f56d7288308847c256"
 
 [[package]]
 name = "slab"
@@ -6479,7 +6441,7 @@ checksum = "32ac00cd3f8ec9c1d33fb3e7958a82df6989c42d747bd326c822b1d625283547"
 
 [[package]]
 name = "xtask"
-version = "2.5.3"
+version = "2.5.4"
 dependencies = [
  "anyhow",
  "clap",

@@ -34,7 +34,6 @@ use cash_archive::zip::{Civil, Entry, flag, host};
 use cash_core::openfiles::OpenFiles;
 use cash_core::timefmt::Zone;
 use cash_core::{ExecutionResult, builtins};
-use chrono::{DateTime, NaiveDate, Utc};
 use clap::Parser;
 
 macro_rules! command {
@@ -110,42 +109,43 @@ struct Clock {
 impl Clock {
     fn of<SE: cash_core::ShellExtensions>(context: &cash_core::ExecutionContext<'_, SE>) -> Self {
         Self {
-            zone: Zone::of_shell(context.shell),
+            zone: cash_core::timefmt::zone_of_shell(context.shell),
         }
     }
 
     /// The wall time of a moment.
     fn civil(&self, seconds: i64) -> Civil {
-        let when = DateTime::<Utc>::from_timestamp(seconds, 0).unwrap_or_default();
-        let text = self.zone.format(when, "%Y %m %d %H %M %S");
-        let mut parts = text.split(' ').map(|p| p.parse::<i64>().unwrap_or(0));
-        let mut next = || parts.next().unwrap_or(0);
+        let local = self
+            .zone
+            .to_local(jiff::Timestamp::from_second(seconds).unwrap_or_default());
+        let field = |value: i8| u32::from(value.unsigned_abs());
         Civil {
-            year: i32::try_from(next()).unwrap_or(1980),
-            month: u32::try_from(next()).unwrap_or(1),
-            day: u32::try_from(next()).unwrap_or(1),
-            hour: u32::try_from(next()).unwrap_or(0),
-            minute: u32::try_from(next()).unwrap_or(0),
-            second: u32::try_from(next()).unwrap_or(0),
+            year: i32::from(local.year()),
+            month: field(local.month()),
+            day: field(local.day()),
+            hour: field(local.hour()),
+            minute: field(local.minute()),
+            second: field(local.second()),
         }
     }
 
     /// The moment a wall time names.
     fn seconds(&self, civil: Civil) -> i64 {
-        let Some(naive) = NaiveDate::from_ymd_opt(civil.year, civil.month.max(1), civil.day.max(1))
-            .and_then(|d| {
-                d.and_hms_opt(
-                    civil.hour.min(23),
-                    civil.minute.min(59),
-                    civil.second.min(59),
-                )
-            })
-        else {
+        let Some(naive) = cash_core::timefmt::wall_time(
+            i64::from(civil.year),
+            civil.month.max(1),
+            civil.day.max(1),
+            civil.hour.min(23),
+            civil.minute.min(59),
+            civil.second.min(59),
+        ) else {
             return 0;
         };
-        self.zone
-            .local_to_unix(naive)
-            .unwrap_or_else(|| naive.and_utc().timestamp())
+        self.zone.local_to_unix(naive).unwrap_or_else(|| {
+            jiff::tz::Offset::UTC
+                .to_timestamp(naive)
+                .map_or(0, jiff::Timestamp::as_second)
+        })
     }
 
     /// A member's time: its `UT` field's, else its MS-DOS time read as local.

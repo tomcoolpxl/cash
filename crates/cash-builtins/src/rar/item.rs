@@ -3,7 +3,7 @@
 
 use cash_archive::rar::{self, rar13, rar15_40, rar50};
 use cash_core::timefmt::Zone;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use jiff::civil::DateTime as NaiveDateTime;
 
 /// What a header holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,21 +58,21 @@ pub(super) struct Stamp {
 impl Stamp {
     /// `YYYY-MM-DD HH:MM`, a column's.
     pub(super) fn short(self) -> String {
-        self.wall.format("%Y-%m-%d %H:%M").to_string()
+        self.wall.strftime("%Y-%m-%d %H:%M").to_string()
     }
 
     /// `YYYY-MM-DD HH:MM:SS,nnnnnnnnn`, a technical listing's.
     pub(super) fn long(self) -> String {
         format!(
             "{},{:09}",
-            self.wall.format("%Y-%m-%d %H:%M:%S"),
+            self.wall.strftime("%Y-%m-%d %H:%M:%S"),
             self.nanos
         )
     }
 
     /// A UTC time from Unix seconds and nanoseconds, on the zone's wall clock.
     fn from_unix(zone: &Zone, seconds: i64, nanos: u32) -> Option<Self> {
-        let utc = DateTime::<Utc>::from_timestamp(seconds, 0)?;
+        let utc = jiff::Timestamp::from_second(seconds).ok()?;
         Some(Self {
             wall: zone.to_local(utc),
             nanos,
@@ -89,14 +89,16 @@ impl Stamp {
 
     /// An MS-DOS time, kept as a local wall clock already.
     fn from_dos(time: u32, nanos: u32, add_second: bool) -> Option<Self> {
-        let date = NaiveDate::from_ymd_opt(
-            i32::try_from(1980 + (time >> 25)).ok()?,
+        let wall = cash_core::timefmt::wall_time(
+            i64::from(1980 + (time >> 25)),
             (time >> 21) & 0xF,
             (time >> 16) & 0x1F,
+            (time >> 11) & 0x1F,
+            (time >> 5) & 0x3F,
+            (time & 0x1F) * 2,
         )?;
-        let wall = date.and_hms_opt((time >> 11) & 0x1F, (time >> 5) & 0x3F, (time & 0x1F) * 2)?;
         let wall = if add_second {
-            wall + chrono::Duration::seconds(1)
+            wall.checked_add(jiff::SignedDuration::from_secs(1)).ok()?
         } else {
             wall
         };

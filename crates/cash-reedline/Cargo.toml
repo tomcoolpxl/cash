@@ -19,7 +19,7 @@ bench = false
 
 [dependencies]
 cash-win32 = { workspace = true }
-chrono = { version = "0.4.19", default-features = false, features = ["clock", "serde"] }
+jiff = { workspace = true, features = ["serde"] }
 crossterm = { workspace = true, features = ["serde"] }
 fd-lock = "4.0.2"
 itertools = { workspace = true }

@@ -3682,3 +3682,57 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   took the directory's being there for enough, so `grep v\1` beside a directory `v` got
   `v\1` for Bash's `v1`; now the path itself must exist (or the word holds a wildcard),
   as the pick said, and the tests hold the words that must stay Bash's.
+- **The winget submission** (item 4 of the phase of 2026-10-18; **yours** at the time):
+  the manifests were validated (docs/ROADMAP.md section 18); the submission is a pull
+  request to `microsoft/winget-pkgs`, public, which goes out only with the user's yes then.
+  Its side effects first: each release then needs a winget pull request of its own, and a
+  winget install meets the first-start offer that changes the user's `PATH` and default
+  Terminal profile. Done: opened 2026-10-06, validated at 2.3.2 on 2026-10-31, moved to
+  2.5.3 on 2026-11-15, approved by a moderator and merged on 2026-12-03
+  (microsoft/winget-pkgs pull request 447760). `winget show tomcoolpxl.cash` finds 2.5.3;
+  the README and `help installing` name `winget install tomcoolpxl.cash`. The first-start
+  offer does not come up after all: winget runs the setup, and only a cash run from the
+  zip makes the offer. Each later release gets its winget pull request from
+  `scripts/winget-pr.py`, run by the session that releases (the user's pick, 2026-12-04;
+  docs/RELEASING.md, step 8).
+- **`cash --update` leaves the installer's version in Windows' list of apps**
+  (2026-12-04, while checking the winget listing; the user: fix it now): the setup writes
+  `DisplayVersion` into its uninstall key
+  (`HKCU\...\Uninstall\{B7E3A0C4-5D2F-4F4B-9E8A-7C1D2B3E4F50}_is1`), and `cash --update`
+  installs the next version from the zip without touching it. So Settings > Apps and
+  `winget list` kept the old version, and `winget upgrade` offered a version that was
+  already there and ran its setup over it. Fixed in 2.5.4: the finishing step of each
+  version (`--install-finish`, which the setup and `cash --update` both run) writes its
+  own version into the setup's entry, `DisplayVersion` and the major and minor numbers
+  in the four DWORDs Inno Setup writes, when the entry is there and names this install's
+  directory; it makes no entry and leaves another directory's alone. As the new version
+  writes it, an update from 2.5.3 already gets it right.
+- **chrono and chrono-tz are unmaintained** (RustSec, 2026-11-17, found by CI's advisories
+  step on 2026-12-04; the user: migrate to jiff first): cash's times moved to jiff, which
+  uutils' `date` already brought in, and one module shared by the shell, its tools and
+  `diff`, `cash_win32::zone`. Fixed in 2.5.4, checked against Git Bash: a prompt's
+  `\D{…}`, `printf`'s `%(…)T` and `HISTTIMEFORMAT` take the specifiers Git Bash's
+  strftime takes, with its widths, and give nothing for one it does not (`%N`, `%-d`),
+  where chrono printed some of them; `ls --time-style`, `ls --full-time` and `stat`
+  keep GNU's (`%N`, `%-d`, `%:z`, an unknown one written as it stands); with no `TZ`,
+  `%Z` is Windows' zone named as Cygwin names it, `RST` and `RDT`, where chrono showed
+  `+01:00`; `diff`'s headers follow a `TZ` with a daylight part (`CET-1CEST` is
+  `+0200` in July) where they read it as a fixed offset. Also: CI's zip test called
+  Expand-Archive, which fails on GitHub's runner image of 2026-11-29 (a .NET form Windows
+  PowerShell lacks); it now calls .NET's zip reader itself.
+- **Defender blocks a test's command line** (2026-12-04, in the full run before 2.5.4):
+  `subshells_at_once_are_limited_to_256` started cash with 135 `{ sleep 1; } |` stages
+  in its command line, and Microsoft Defender's machine-learning check of command lines
+  (`Trojan:Win32/Commando.C!ml`) refused the process, for any program (`whoami.exe` with
+  the same arguments too; the released 2.5.3 the same), so CreateProcess said "Access is
+  denied". Defender's log showed only command lines blocked, no file removed. The test
+  now builds the pipeline in cash and runs it with `eval`, still 135 stages at once.
+- **AI agents called cash in ways that broke quoting and paths** (the user, 2026-12-04):
+  done 2026-12-04. An agent's shell tool (Git Bash in Claude Code) read
+  `cash -c "..."` first and put its own `$x`, `$?` and backticks in; unquoted
+  `C:\...` paths in `-c` lines became `C:...` as in Bash, since `winpaths` is the
+  prompt's; and `/c/...` reached Windows programs as written. Probed from Git Bash,
+  PowerShell 7.6, Windows PowerShell 5.1 (which breaks an argument at an inner double
+  quote) and cmd (no single quotes). A new topic, `cash help agents`, gives the rules
+  written for an agent, as a file an instructions file can include; the README says
+  the same in short, and `paths` points to it.

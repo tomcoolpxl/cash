@@ -176,14 +176,57 @@ From the installer (`InstallerType: inno`, `Scope: user`), package
 `tomcoolpxl.cash`. The templates are in [`packaging/winget`](../packaging/winget), with
 `@VERSION@` and `@SHA256@` to replace (the hash from the setup's `.sha256` asset; the
 tokens are deliberately not bare words, since `ManifestVersion` and `InstallerSha256`
-contain them). Write the three filled files to `packaging/winget/out` (ignored by git),
-validate with `winget validate --manifest packaging\winget\out` (schema 1.28.0, the version
-the repository merges; it refused 1.6.0 as deprecated on 2026-10-30, and its validation
-guide names 1.12.0 as the oldest it still takes), test with `winget install --manifest
-packaging\winget\out` on a
-machine without a Scoop cash (the setup refuses to run beside one), and open the pull
-request on `microsoft/winget-pkgs` by hand for the first version (`wingetcreate
-submit`, or a fork and PR), under `manifests/t/tomcoolpxl/cash/X.Y.Z/`. Later versions can go through
-`vedantmgoyal9/winget-releaser` in the release workflow. The installer type cannot change
-once published, so the first submission waits until the installer has shipped in a
-release and been installed on a clean machine.
+contain them). The manifests use schema 1.28.0, the version the repository merges (it
+refused 1.6.0 as deprecated on 2026-10-30). The installer type cannot change once
+published.
+
+The first version, 2.5.3, was merged on 2026-12-03 (pull request 447760, opened at 1.7.0
+on 2026-10-06; a new package waits for a volunteer moderator). Every release since gets
+its own pull request, opened by the session that makes the release once the release's
+assets are up (the user's pick, 2026-12-04; WinGet Releaser in the workflow was turned
+down, as it needs a classic token in the repository's secrets):
+
+```bash
+python scripts/winget-pr.py X.Y.Z --dry-run
+# the Sandbox test below, then:
+python scripts/winget-pr.py X.Y.Z --tested
+```
+
+The Sandbox test: fetch winget-pkgs' `Tools/SandboxTest.ps1` afresh (it changes with
+winget; read what it runs on the host before running it), then, from a PowerShell outside
+any app container (Claude's desktop app starts it with `Win32_Process` `Create`):
+
+```powershell
+.\SandboxTest.ps1 -Manifest packaging\winget\out -MapFolder EMPTY-DIRECTORY -Unattended 40 -Script { cash --version; winget uninstall --id tomcoolpxl.cash --silent }
+```
+
+It downloads winget and its dependencies once (about 300 MB, kept under
+`%LOCALAPPDATA%\Packages\Microsoft.DesktopAppInstaller_8wekyb3d8bbwe`), opens a Sandbox
+window, installs the manifests there with `winget install --manifest`, lists the new
+uninstall entry (`{B7E3A0C4-5D2F-4F4B-9E8A-7C1D2B3E4F50}_is1`, the version, scope User),
+runs the script, and prints a transcript and `InstallExitCode` when done, in about a
+minute once downloaded. The script runs in Windows PowerShell 5.1, which breaks an
+argument at an inner double quote (`cash help agents`), so keep `cash -c` out of it. Close
+the Sandbox window afterwards; nothing of it stays.
+
+The script takes the SHA-256 from the setup's `.sha256` asset, writes the three filled
+files to `packaging/winget/out` (ignored by git), runs `winget validate` on them, and
+compares them with the newest version in microsoft/winget-pkgs: only the version and the
+SHA-256 may differ, since winget's pipeline refuses a version that drops a property the
+published one has (a CoolWSL update was closed for a missing `ProductCode`, 2026-05-05).
+The dry run stops there and prints the pull request's title and text, which is
+the repository's template (`.github/PULL_REQUEST_TEMPLATE.md`; read it again before a
+release, as it changes) with only the true boxes ticked. "Tested manifest locally with
+`winget install --manifest`" is ticked only with `--tested`, after winget-pkgs'
+`Tools/SandboxTest.ps1` installed the manifests in Windows Sandbox. Then it fast-forwards the fork `tomcoolpxl/winget-pkgs` to upstream,
+commits the manifests to a branch `tomcoolpxl.cash-X.Y.Z` of the fork under
+`manifests/t/tomcoolpxl/cash/X.Y.Z/`, and opens the pull request, titled `Update:
+tomcoolpxl.cash to X.Y.Z` as the repository's template asks. Its checks take about two
+hours (the installation run alone over an hour); then a moderator approves it, and the
+version is in winget's catalog once the publish pipeline has run. A new version of a
+package already in the catalog does not wait as a new package does: of 78 such pull
+requests by occasional contributors opened 2026-11-03 to 11-06, 74 were merged, half
+within 7 hours and 9 in 10 within 15 (a moderator approves soon after the checks pass);
+the publish pipeline adds one to six hours. `winget install
+--manifest packaging\winget\out` tests the manifests, on a machine without a Scoop cash
+only (the setup refuses to run beside one).

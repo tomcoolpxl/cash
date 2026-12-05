@@ -24,7 +24,6 @@ use cash_core::builtins::{ContentOptions, ContentType};
 use cash_core::timefmt::Zone;
 use cash_core::{ExecutionResult, builtins};
 use cash_getopt::{Arg, Getopt, Item, Long, Order};
-use chrono::{DateTime, Utc};
 use clap::Parser;
 use unicode_width::UnicodeWidthStr as _;
 
@@ -1339,8 +1338,7 @@ impl Default for DateFormats {
 
 /// The formats a `--time-style` names, as GNU ls reads them. `posix-` before a style keeps
 /// the default in the POSIX locale, which is cash's; `+FORMAT` is strftime's, and two
-/// formats on two lines are the old files' and the recent ones'. `%N`, GNU's nanoseconds,
-/// is chrono's `%f`.
+/// formats on two lines are the old files' and the recent ones'.
 fn date_formats(style: Option<&str>) -> Result<DateFormats, Invalid> {
     let both = |format: &str| DateFormats {
         recent: format.to_owned(),
@@ -1350,20 +1348,19 @@ fn date_formats(style: Option<&str>) -> Result<DateFormats, Invalid> {
         return Ok(DateFormats::default());
     };
     if let Some(format) = style.strip_prefix('+') {
-        let format = format.replace("%N", "%f");
         return Ok(match format.split_once('\n') {
             Some((old, recent)) => DateFormats {
                 recent: recent.to_owned(),
                 old: old.to_owned(),
             },
-            None => both(&format),
+            None => both(format),
         });
     }
     if style.starts_with("posix-") {
         return Ok(DateFormats::default());
     }
     match style {
-        "full-iso" => Ok(both("%Y-%m-%d %H:%M:%S.%f %z")),
+        "full-iso" => Ok(both("%Y-%m-%d %H:%M:%S.%N %z")),
         "long-iso" => Ok(both("%Y-%m-%d %H:%M")),
         "iso" => Ok(DateFormats {
             recent: "%m-%d %H:%M".to_owned(),
@@ -1790,7 +1787,7 @@ impl LsCommand {
             },
             colors,
             icons,
-            zone: Zone::of_shell(context.shell),
+            zone: cash_core::timefmt::zone_of_shell(context.shell),
             dates,
             width: self.line_width(context, is_tty),
             sizes: self.sizes(context),
@@ -3662,16 +3659,22 @@ fn parse_block_size(spec: &str) -> Result<Scale, String> {
 /// `-l`'s time of a file, in the zone and the style `look` has: the recent format within
 /// half a year, as GNU ls.
 fn format_date(mtime: SystemTime, look: &Look) -> String {
-    let when: DateTime<Utc> = mtime.into();
-    let now = Utc::now();
-    let recent =
-        when > now - chrono::Duration::days(182) && when <= now + chrono::Duration::hours(1);
+    const HOUR: i128 = 3600 * 1_000_000_000;
+    let Ok(when) = jiff::Timestamp::try_from(mtime) else {
+        // A time beyond the years a date can show: its seconds, as GNU ls shows one.
+        return match mtime.duration_since(SystemTime::UNIX_EPOCH) {
+            Ok(after) => after.as_secs().to_string(),
+            Err(before) => format!("-{}", before.duration().as_secs()),
+        };
+    };
+    let (then, now) = (when.as_nanosecond(), jiff::Timestamp::now().as_nanosecond());
+    let recent = then > now - 182 * 24 * HOUR && then <= now + HOUR;
     let format = if recent {
         &look.dates.recent
     } else {
         &look.dates.old
     };
-    look.zone.format(when, format)
+    look.zone.format_gnu(when, format)
 }
 
 /// The columns GNU ls lays `lengths` out in (`calculate_columns`): for each number of

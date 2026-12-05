@@ -1,6 +1,5 @@
 //! Facilities for tracking and persisting the shell's command history.
 
-use chrono::Utc;
 use std::fmt::Write as _;
 use std::{
     collections::HashMap,
@@ -82,7 +81,7 @@ impl History {
             // Look for timestamp comments; ignore other comment lines.
             if let Some(comment) = line.strip_prefix("#") {
                 if let Ok(seconds_since_epoch) = comment.trim().parse() {
-                    next_timestamp = ItemTimestamp::from_timestamp(seconds_since_epoch, 0);
+                    next_timestamp = ItemTimestamp::from_second(seconds_since_epoch).ok();
                 } else {
                     next_timestamp = None;
                 }
@@ -349,7 +348,7 @@ impl History {
         for id in &ids {
             if let Some(item) = self.id_map.get(id) {
                 if write_timestamps && let Some(timestamp) = item.timestamp {
-                    let _ = writeln!(text, "#{}", timestamp.timestamp());
+                    let _ = writeln!(text, "#{}", timestamp.as_second());
                 }
                 text.push_str(&item.command_line);
                 text.push('\n');
@@ -515,7 +514,7 @@ fn is_timestamp_line(line: &[u8]) -> bool {
 }
 
 /// Represents a timestamp for a history item.
-pub type ItemTimestamp = chrono::DateTime<Utc>;
+pub type ItemTimestamp = jiff::Timestamp;
 
 /// Represents an item in the history.
 #[derive(Clone, Default)]
@@ -541,7 +540,7 @@ impl Item {
         Self {
             id: 0, // NOTE: ID will be assigned when added to the history.
             command_line: command_line.into(),
-            timestamp: Some(chrono::Utc::now()),
+            timestamp: Some(jiff::Timestamp::now()),
             dirty: true,
         }
     }

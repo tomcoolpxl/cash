@@ -662,7 +662,7 @@ impl<SE: cash_core::ShellExtensions> Run<'_, SE> {
 
     /// The date column of `-lv`, in the zone `TZ` names.
     fn list_date(&self, secs: u32) -> String {
-        let zone = cash_core::timefmt::Zone::of_shell(self.context.shell);
+        let zone = cash_core::timefmt::zone_of_shell(self.context.shell);
         zone.format_system_time(
             UNIX_EPOCH + Duration::from_secs(u64::from(secs)),
             "%b %e %H:%M",

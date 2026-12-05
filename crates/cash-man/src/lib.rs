@@ -41,7 +41,7 @@ pub const KINDS: [&str; 9] = [
 pub const KEYWORDS: &str = "Bash keywords";
 
 /// The order the topics are listed in; any other topic follows, by name.
-pub const TOPIC_ORDER: [&str; 11] = [
+pub const TOPIC_ORDER: [&str; 12] = [
     "getting-started",
     "paths",
     "crlf",
@@ -52,6 +52,7 @@ pub const TOPIC_ORDER: [&str; 11] = [
     "installing",
     "tools",
     "vars",
+    "agents",
     "differences",
 ];
 

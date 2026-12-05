@@ -165,14 +165,14 @@ fn dos_ticks(entry: &Entry, zone: &cash_core::timefmt::Zone) -> Option<u64> {
     if date == 0 && time == 0 {
         return None;
     }
-    let year = 1980 + i32::from(date >> 9);
-    let month = u32::from((date >> 5) & 15);
-    let day = u32::from(date & 31);
-    let hour = u32::from(time >> 11);
-    let minute = u32::from((time >> 5) & 63);
-    let second = u32::from(time & 31) * 2;
-    let naive =
-        chrono::NaiveDate::from_ymd_opt(year, month, day)?.and_hms_opt(hour, minute, second)?;
+    let naive = cash_core::timefmt::wall_time(
+        1980 + i64::from(date >> 9),
+        u32::from((date >> 5) & 15),
+        u32::from(date & 31),
+        u32::from(time >> 11),
+        u32::from((time >> 5) & 63),
+        u32::from(time & 31) * 2,
+    )?;
     let unix = zone.local_to_unix(naive)?;
     let ticks = i128::from(unix) * 10_000_000 + i128::from(UNIX_EPOCH_TICKS);
     u64::try_from(ticks).ok()

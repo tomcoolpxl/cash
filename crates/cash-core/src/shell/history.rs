@@ -49,7 +49,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         }
 
         // As bash does, stamp entries that carry no timestamp in the file with the load time.
-        let load_time = chrono::Utc::now();
+        let load_time = jiff::Timestamp::now();
         let unstamped: Vec<_> = history
             .iter()
             .filter(|item| item.timestamp.is_none())
@@ -149,7 +149,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
             history.add(crate::history::Item {
                 id: 0,
                 command_line: command.to_owned(),
-                timestamp: Some(chrono::Utc::now()),
+                timestamp: Some(jiff::Timestamp::now()),
                 dirty: true,
             })?;
             if let Some(max_items) = max_items {

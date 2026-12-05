@@ -258,7 +258,8 @@ impl builtins::Command for LoggerCommand {
             }
             let entry = std::format!("{tag}{id}: {}", cut(&line, self.size));
             if self.stderr {
-                let stamp = chrono::Local::now().format("%b %e %H:%M:%S");
+                let stamp = cash_core::timefmt::Zone::Local
+                    .format(jiff::Timestamp::now(), "%b %e %H:%M:%S");
                 writeln!(context.stderr(), "<{priority}>{stamp} {entry}")?;
             }
             if self.no_act {

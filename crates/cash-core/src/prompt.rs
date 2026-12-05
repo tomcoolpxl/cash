@@ -224,31 +224,36 @@ fn date_format(format: &cash_parser::prompt::PromptDateFormat) -> &str {
 
 /// Now, in the zone the shell's `TZ` names, as Bash shows it (the user, 2026-10-04).
 fn now(shell: &Shell<impl extensions::ShellExtensions>, format: &str) -> String {
-    crate::timefmt::Zone::of_shell(shell).format(chrono::Utc::now(), format)
+    crate::timefmt::zone_of_shell(shell).format(jiff::Timestamp::now(), format)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// A UTC time, `2024-12-25T13:34:56` or so, as the prompt's formats see it.
+    fn utc(text: &str) -> jiff::Timestamp {
+        text.parse().unwrap()
+    }
+
     fn format_time(
-        datetime: &chrono::DateTime<chrono::FixedOffset>,
+        when: &jiff::Timestamp,
         format: &cash_parser::prompt::PromptTimeFormat,
     ) -> String {
-        crate::timefmt::strftime(datetime, time_format(format))
+        crate::timefmt::Zone::from_tz(Some("UTC0")).format(*when, time_format(format))
     }
 
     fn format_date(
-        datetime: &chrono::DateTime<chrono::FixedOffset>,
+        when: &jiff::Timestamp,
         format: &cash_parser::prompt::PromptDateFormat,
     ) -> String {
-        crate::timefmt::strftime(datetime, date_format(format))
+        crate::timefmt::Zone::from_tz(Some("UTC0")).format(*when, date_format(format))
     }
 
     #[test]
     fn test_format_time() {
         // Create a well-known test date/time.
-        let dt = chrono::DateTime::parse_from_rfc3339("2024-12-25T13:34:56.789Z").unwrap();
+        let dt = utc("2024-12-25T13:34:56.789Z");
 
         assert_eq!(
             format_time(&dt, &cash_parser::prompt::PromptTimeFormat::TwelveHourAM),
@@ -275,7 +280,7 @@ mod tests {
     #[test]
     fn test_format_date() {
         // Create a well-known test date/time.
-        let dt = chrono::DateTime::parse_from_rfc3339("2024-12-25T12:34:56.789Z").unwrap();
+        let dt = utc("2024-12-25T12:34:56.789Z");
 
         assert_eq!(
             format_date(
@@ -293,6 +298,8 @@ mod tests {
             "2024-12-25"
         );
 
+        // Git Bash's strftime does not know `%f`, so the whole date is empty
+        // (`p='\D{%Y-%m-%d %H:%M:%S.%f}'; echo "${p@P}"`).
         assert_eq!(
             format_date(
                 &dt,
@@ -300,7 +307,7 @@ mod tests {
                     "%Y-%m-%d %H:%M:%S.%f"
                 ))
             ),
-            "2024-12-25 12:34:56.789000000"
+            ""
         );
     }
 }

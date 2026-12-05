@@ -298,26 +298,28 @@ fn start_column(started: Option<u64>) -> String {
         return String::from("?");
     };
 
-    let Some(local) = to_local(started) else {
+    let Some(started) = to_timestamp(started) else {
         return String::from("?");
     };
 
-    if local.date_naive() == chrono::Local::now().date_naive() {
-        local.format("%H:%M").to_string()
+    let zone = cash_core::timefmt::Zone::Local;
+    let today = zone.to_local(jiff::Timestamp::now()).date();
+    if zone.to_local(started).date() == today {
+        zone.format(started, "%H:%M")
     } else {
-        local.format("%b%d").to_string()
+        zone.format(started, "%b%d")
     }
 }
 
-/// A Windows `FILETIME` count as local civil time.
-fn to_local(filetime: u64) -> Option<chrono::DateTime<chrono::Local>> {
+/// A Windows `FILETIME` count as a time.
+fn to_timestamp(filetime: u64) -> Option<jiff::Timestamp> {
     /// 100ns intervals between 1601-01-01 and the Unix epoch.
     const EPOCH_DIFFERENCE: u64 = 116_444_736_000_000_000;
 
     let unix = filetime.checked_sub(EPOCH_DIFFERENCE)? / TICKS_PER_SECOND;
     let seconds = i64::try_from(unix).ok()?;
 
-    chrono::DateTime::from_timestamp(seconds, 0).map(|utc| utc.with_timezone(&chrono::Local))
+    jiff::Timestamp::from_second(seconds).ok()
 }
 
 /// CPU time as `ps -f` prints it.

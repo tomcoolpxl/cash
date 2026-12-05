@@ -1729,7 +1729,7 @@ impl<SE: cash_core::ShellExtensions> Work<'_, '_, SE> {
         match time {
             Time::Utc(ticks) => {
                 let seconds = i64::try_from(ticks / 10_000_000).ok()? - 11_644_473_600;
-                let utc = chrono::DateTime::<chrono::Utc>::from_timestamp(seconds, 0)?;
+                let utc = jiff::Timestamp::from_second(seconds).ok()?;
                 Some(self.rar.zone.format(utc, "%Y-%m-%d %H:%M"))
             }
             Time::Dos { time, .. } => Some(format!(
@@ -1814,13 +1814,14 @@ impl<SE: cash_core::ShellExtensions> Work<'_, '_, SE> {
                 nanos,
                 add_second,
             } => {
-                let date = chrono::NaiveDate::from_ymd_opt(
-                    i32::try_from(1980 + (time >> 25)).ok()?,
+                let wall = cash_core::timefmt::wall_time(
+                    i64::from(1980 + (time >> 25)),
                     (time >> 21) & 0xF,
                     (time >> 16) & 0x1F,
+                    (time >> 11) & 0x1F,
+                    (time >> 5) & 0x3F,
+                    (time & 0x1F) * 2,
                 )?;
-                let wall =
-                    date.and_hms_opt((time >> 11) & 0x1F, (time >> 5) & 0x3F, (time & 0x1F) * 2)?;
                 let seconds = self.rar.zone.local_to_unix(wall)? + i64::from(add_second);
                 std::time::UNIX_EPOCH.checked_add(std::time::Duration::new(
                     u64::try_from(seconds).ok()?,

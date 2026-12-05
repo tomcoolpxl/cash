@@ -175,6 +175,16 @@ fn finish(exe: &Path, options: &FinishOptions) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", shown(&current)))?;
     say.line(&format!("{} -> {}", shown(&current), name_of(version_dir)));
 
+    // The setup's entry in Windows' list of apps names the version now current, which
+    // `cash --update` would otherwise leave at the setup's; none outside a setup's install.
+    // Not a reason to stop: the shell is installed either way.
+    let version = env!("CARGO_PKG_VERSION");
+    match cash_win32::uninstall_entry::set_version(&root, version) {
+        Ok(true) => say.line(&format!("Windows' list of apps: cash {version}")),
+        Ok(false) => {}
+        Err(e) => eprintln!("cash: cannot set the version in Windows' list of apps: {e}"),
+    }
+
     // `cash` as a command everywhere.
     match cash_win32::userpath::add_first(&current)
         .map_err(|e| format!("cannot change the user PATH: {e}"))?

@@ -1321,7 +1321,7 @@ fn summary(snapshot: &Snapshot, view: &View, width: usize) -> Vec<Line> {
         .any(|row| row.shared_resident.is_some());
     let width = width.min(header(show_shared).chars().count());
     let uptime = format_uptime(cash_win32::sysinfo::uptime());
-    let now = chrono::Local::now().format("%H:%M:%S");
+    let now = cash_core::timefmt::Zone::Local.format(jiff::Timestamp::now(), "%H:%M:%S");
     let mut lines = Vec::with_capacity(6 + snapshot.processors.len());
 
     let mut top = Line::plain(format!("top - {now} up {uptime}"));

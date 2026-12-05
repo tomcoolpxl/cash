@@ -96,6 +96,8 @@ pub mod terminal;
 // A terminal's settings as `stty` sees them, over the console's four modes.
 pub mod termios;
 pub mod text;
+// The setup's entry in Windows' list of installed apps, kept at the version installed.
+pub mod uninstall_entry;
 pub mod unix;
 pub mod userpath;
 #[cfg(any(test, feature = "pseudo-console"))]
@@ -103,5 +105,7 @@ pub mod vtscreen;
 pub mod wide;
 // Letting another account onto this desktop for `sudo -u USER` with a windowed program.
 pub mod winstation;
+// Times in the zone `TZ` names, formatted as Git Bash formats them.
+pub mod zone;
 
 pub use job::{JobConfig, JobObject};

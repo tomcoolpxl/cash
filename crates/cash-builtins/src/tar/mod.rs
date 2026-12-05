@@ -733,7 +733,7 @@ fn run<SE: cash_core::ShellExtensions>(
         options,
         context,
         status: 0,
-        zone: Zone::of_shell(context.shell),
+        zone: cash_core::timefmt::zone_of_shell(context.shell),
         utf8: utf8_locale(context),
         transforms,
         removed: [HashSet::new(), HashSet::new()],

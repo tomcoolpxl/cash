@@ -204,7 +204,7 @@ impl builtins::Command for StatCommand {
                         path,
                         &resolved,
                         &meta,
-                        &Zone::of_shell(context.shell),
+                        &cash_core::timefmt::zone_of_shell(context.shell),
                     ),
                     Err(e) => {
                         // In GNU's words, `No such file or directory`, not Windows'.
@@ -439,8 +439,8 @@ impl FileStatInfo {
             || (cash_win32::fs::current_user(), 65534),
             |owner| (owner.name, owner.rid),
         );
-        let clock = chrono::Utc::now();
-        let now = u64::try_from(clock.timestamp()).unwrap_or(0);
+        let clock = jiff::Timestamp::now();
+        let now = u64::try_from(clock.as_second()).unwrap_or(0);
         let shown = human_time(clock, zone);
         Self {
             name: name.to_string_lossy().to_string(),
@@ -486,7 +486,7 @@ fn dev_info<SE: cash_core::ShellExtensions>(
     use cash_core::openfiles::FileKind;
     use cash_win32::devices::DevName;
 
-    let zone = Zone::of_shell(context.shell);
+    let zone = cash_core::timefmt::zone_of_shell(context.shell);
     let DevName::Descriptor(number) = name else {
         let mut info = FileStatInfo::special(written, "character special file", 0o020_666, &zone);
         info.device_type = name.numbers();
@@ -538,21 +538,20 @@ const fn filetime_to_unix(filetime: u64) -> u64 {
     filetime.saturating_sub(UNIX_EPOCH_FILETIME) / 10_000_000
 }
 
-/// A time Windows keeps, 100-ns ticks since 1601, as a time chrono knows: one before
-/// 1970 too, which [`filetime_to_unix`] makes 0.
-fn filetime_to_utc(filetime: u64) -> chrono::DateTime<chrono::Utc> {
+/// A time Windows keeps, 100-ns ticks since 1601, as a time: one before 1970 too, which
+/// [`filetime_to_unix`] makes 0.
+fn filetime_to_utc(filetime: u64) -> jiff::Timestamp {
     const UNIX_EPOCH_FILETIME: i64 = 116_444_736_000_000_000;
     let since = i64::try_from(filetime)
         .unwrap_or(i64::MAX)
         .saturating_sub(UNIX_EPOCH_FILETIME);
-    let nanos = u32::try_from(since.rem_euclid(10_000_000) * 100).unwrap_or(0);
-    chrono::DateTime::from_timestamp(since.div_euclid(10_000_000), nanos).unwrap_or_default()
+    jiff::Timestamp::from_nanosecond(i128::from(since) * 100).unwrap_or_default()
 }
 
 /// A time as GNU stat shows it, in the zone `TZ` names, else Windows': to the nanosecond,
 /// with the zone's offset, as Git Bash's stat shows it to the 100 ns NTFS keeps.
-fn human_time(when: chrono::DateTime<chrono::Utc>, zone: &Zone) -> String {
-    zone.format(when, "%Y-%m-%d %H:%M:%S.%f %z")
+fn human_time(when: jiff::Timestamp, zone: &Zone) -> String {
+    zone.format_gnu(when, "%Y-%m-%d %H:%M:%S.%N %z")
 }
 
 /// `spec` with each `%X` replaced by `field(X)` (an unknown one kept as written) and,
