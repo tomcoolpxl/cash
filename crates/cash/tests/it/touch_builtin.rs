@@ -35,3 +35,22 @@ fn touch_sets_and_copies_times_and_names_the_uutils_release() {
         out.stderr
     );
 }
+
+#[test]
+fn a_read_only_file_takes_new_times_and_seconds_out_of_range_are_refused() {
+    // With the filetime crate, a read-only file's times were refused ("Permission
+    // denied"), where Git Bash's touch sets them, and `@` seconds past what the system's
+    // time holds crashed touch in an overflow.
+    let scratch = Scratch::new("touch-read-only");
+    let out = run_in(
+        scratch.path(),
+        "echo x > ro; chmod a-w ro; touch -d @86400 ro; echo \"s $?\"; date -u -r ro +%F; \
+         touch -d @99999999999999999 big; echo \"s $?\"; chmod u+w ro",
+    );
+    assert_eq!(out.stdout, "s 0\n1970-01-02\ns 1", "{}", out.stderr);
+    assert!(
+        out.stderr.contains("@99999999999999999") && !out.stderr.contains("panicked"),
+        "{}",
+        out.stderr
+    );
+}

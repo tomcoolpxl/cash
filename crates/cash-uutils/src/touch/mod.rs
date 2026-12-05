@@ -11,8 +11,6 @@ mod windows;
 
 use clap::builder::{PossibleValue, ValueParser};
 use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
-use filetime::FileTime;
-use filetime::{set_file_times, set_symlink_file_times};
 use jiff::civil::Time;
 use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
@@ -23,7 +21,7 @@ use std::fs;
 use std::fs::OpenOptions;
 use std::io::{Error, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult, USimpleError};
 use uucore::parser::shortcut_value_parser::ShortcutValueParser;
@@ -89,7 +87,7 @@ pub enum ChangeTimes {
 pub enum Source {
     /// Use access/modification times of given file
     Reference(PathBuf),
-    Timestamp(FileTime),
+    Timestamp(SystemTime),
     /// Use current time
     Now,
 }
@@ -129,13 +127,25 @@ mod format {
     pub(crate) const YYYYMMDDHHMM_OFFSET: &str = "%Y-%m-%d %H:%M %z";
 }
 
-fn timestamp_to_filetime(ts: Timestamp) -> FileTime {
-    FileTime::from_system_time(SystemTime::from(ts))
+// cash: times are std's `SystemTime`, set with `fs::set_times`, where uutils has the
+// `filetime` crate, which since 0.2.30 only wraps them and marks itself deprecated.
+fn timestamp_to_filetime(ts: Timestamp) -> SystemTime {
+    SystemTime::from(ts)
 }
 
-fn filetime_to_zoned(ft: &FileTime) -> Option<Zoned> {
-    let ts = Timestamp::new(ft.unix_seconds(), ft.nanoseconds() as i32).ok()?;
+fn filetime_to_zoned(ft: SystemTime) -> Option<Zoned> {
+    let ts = Timestamp::try_from(ft).ok()?;
     Some(Zoned::new(ts, TimeZone::system()))
+}
+
+/// The time `seconds` from the Unix epoch, when the system's time can hold it.
+fn time_from_unix_seconds(seconds: i64) -> Option<SystemTime> {
+    let offset = Duration::from_secs(seconds.unsigned_abs());
+    if seconds < 0 {
+        SystemTime::UNIX_EPOCH.checked_sub(offset)
+    } else {
+        SystemTime::UNIX_EPOCH.checked_add(offset)
+    }
 }
 
 /// Whether all characters in the string are digits.
@@ -393,11 +403,11 @@ pub fn touch(files: &[InputFile], opts: &Options) -> Result<(), TouchError> {
     let (atime, mtime) = if let Some(date) = &opts.date {
         (
             parse_date(
-                filetime_to_zoned(&atime).ok_or_else(|| TouchError::InvalidFiletime(atime))?,
+                filetime_to_zoned(atime).ok_or(TouchError::InvalidFiletime(atime))?,
                 date,
             )?,
             parse_date(
-                filetime_to_zoned(&mtime).ok_or_else(|| TouchError::InvalidFiletime(mtime))?,
+                filetime_to_zoned(mtime).ok_or(TouchError::InvalidFiletime(mtime))?,
                 date,
             )?,
         )
@@ -450,8 +460,8 @@ fn touch_file(
     path: &Path,
     is_stdout: bool,
     opts: &Options,
-    atime: FileTime,
-    mtime: FileTime,
+    atime: SystemTime,
+    mtime: SystemTime,
 ) -> UResult<()> {
     let filename = if is_stdout {
         OsStr::new("-")
@@ -558,8 +568,8 @@ fn update_times(
     path: &Path,
     is_stdout: bool,
     opts: &Options,
-    atime: FileTime,
-    mtime: FileTime,
+    atime: SystemTime,
+    mtime: SystemTime,
 ) -> UResult<()> {
     // If changing "only" atime or mtime, grab the existing value of the other.
     let (atime, mtime) = match opts.change_times {
@@ -585,20 +595,21 @@ fn update_times(
     // sets the file access and modification times for a file or a symbolic link.
     // The filename, access time (atime), and modification time (mtime) are provided as inputs.
 
+    let times = fs::FileTimes::new().set_accessed(atime).set_modified(mtime);
     if opts.no_deref && !is_stdout {
-        return set_symlink_file_times(path, atime, mtime).map_err_context(
+        return fs::set_times_nofollow(path, times).map_err_context(
             || translate!("touch-error-setting-times-of-path", "path" => path.quote()),
         );
     }
 
-    set_file_times(path, atime, mtime)
+    fs::set_times(path, times)
         .map_err_context(|| translate!("touch-error-setting-times-of-path", "path" => path.quote()))
 }
 
 /// If `follow` is `true`, the function will try to follow symlinks. Errors if the symlink is dangling, otherwise defaults to symlink metadata.
 /// If `follow` is `false`, the function will return metadata of the symlink itself
 /// Get metadata of the provided path
-fn stat(path: &Path, follow: bool) -> std::io::Result<(FileTime, FileTime)> {
+fn stat(path: &Path, follow: bool) -> std::io::Result<(SystemTime, SystemTime)> {
     let metadata = if follow {
         match fs::metadata(path) {
             // Successfully followed symlink
@@ -612,13 +623,10 @@ fn stat(path: &Path, follow: bool) -> std::io::Result<(FileTime, FileTime)> {
         fs::symlink_metadata(path)?
     };
 
-    Ok((
-        FileTime::from_last_access_time(&metadata),
-        FileTime::from_last_modification_time(&metadata),
-    ))
+    Ok((metadata.accessed()?, metadata.modified()?))
 }
 
-fn parse_date(ref_zoned: Zoned, s: &str) -> Result<FileTime, TouchError> {
+fn parse_date(ref_zoned: Zoned, s: &str) -> Result<SystemTime, TouchError> {
     // This isn't actually compatible with GNU touch, but there doesn't seem to
     // be any simple specification for what format this parameter allows and I'm
     // not about to implement GNU parse_datetime.
@@ -673,8 +681,9 @@ fn parse_date(ref_zoned: Zoned, s: &str) -> Result<FileTime, TouchError> {
     // "@%s" is "The number of seconds since the Epoch, 1970-01-01 00:00:00 +0000 (UTC). (TZ) (Calculated from mktime(tm).)"
     if let Some(seconds) = s.strip_prefix('@')
         && let Ok(ts) = seconds.parse::<i64>()
+        && let Some(time) = time_from_unix_seconds(ts)
     {
-        return Ok(FileTime::from_unix_time(ts, 0));
+        return Ok(time);
     }
 
     if let Ok(parsed) = parse_datetime::parse_datetime_at_date(ref_zoned, s)
@@ -708,15 +717,15 @@ fn prepend_century(s: &str) -> UResult<String> {
     ))
 }
 
-/// Parses a timestamp string into a [`FileTime`].
+/// Parses a timestamp string into a [`SystemTime`].
 ///
-/// This function attempts to parse a string into a [`FileTime`]
+/// This function attempts to parse a string into a [`SystemTime`]
 /// As expected by gnu touch -t : `[[cc]yy]mmddhhmm[.ss]`
 ///
 /// Note that  If the year is specified with only two digits,
 /// then cc is 20 for years in the range 0 … 68, and 19 for years in 69 … 99.
 /// in order to be compatible with GNU `touch`.
-fn parse_timestamp(s: &str) -> UResult<FileTime> {
+fn parse_timestamp(s: &str) -> UResult<SystemTime> {
     use format::{YYYYMMDDHHMM, YYYYMMDDHHMM_DOT_SS};
 
     let current_year = || Timestamp::now().to_zoned(TimeZone::system()).year();
@@ -777,7 +786,7 @@ fn parse_timestamp(s: &str) -> UResult<FileTime> {
 
 #[cfg(test)]
 mod tests {
-    use filetime::FileTime;
+    use std::time::{Duration, SystemTime};
 
     use super::{
         ChangeTimes, Options, Source, determine_atime_mtime_change, error::TouchError, touch,
@@ -816,7 +825,9 @@ mod tests {
 
     #[test]
     fn test_invalid_filetime() {
-        let invalid_filetime = FileTime::from_unix_time(0, 1_111_111_111);
+        // cash: a time past the year 9999, which jiff cannot hold, where uutils' test
+        // has a `filetime` with more than a second of nanoseconds, which std's cannot.
+        let invalid_filetime = SystemTime::UNIX_EPOCH + Duration::from_secs(400_000_000_000);
         match touch(
             &[],
             &Options {

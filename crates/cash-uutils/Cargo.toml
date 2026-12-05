@@ -55,7 +55,6 @@ memmap2 = "0.9.11"
 # tac, ptx, pr
 regex = { workspace = true }
 # cp
-filetime = "0.2.29"
 walkdir = "2.5.0"
 # cat, mv, cp
 windows-sys = { version = "0.61", default-features = false, features = [

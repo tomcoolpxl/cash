@@ -3736,3 +3736,15 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   quote) and cmd (no single quotes). A new topic, `cash help agents`, gives the rules
   written for an agent, as a file an instructions file can include; the README says
   the same in short, and `paths` points to it.
+- **Dependabot's cargo group stopped on filetime 0.2.30** (found 2026-12-05, checking
+  status after 2.5.4): filetime 0.2.30 (2026-11-16) is reimplemented on `std::fs` and
+  marks its functions deprecated, which CI's `-D warnings` refuses, so the group of 27
+  updates could not merge itself. `cp` and `touch` now take std's `SystemTime`,
+  `FileTimes`, `fs::set_times` and `fs::set_times_nofollow` (stable since Rust 1.99)
+  directly, as filetime itself now does, and the crate is gone from the tree; uutils
+  upstream is still on 0.2.29. That fixed two bugs of 0.2.29's: `touch` on a
+  read-only file said "Permission denied" (Git Bash's touch sets its times, as cash's
+  now does), and `touch -d @99999999999999999` crashed in an overflow, where it is now
+  an invalid date. The toolchain and install-action pull
+  requests had failed on chrono's advisory and the zip test, both fixed on main since;
+  they were updated onto main.
