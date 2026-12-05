@@ -49,7 +49,10 @@ pipeline succeeded: `winget show tomcoolpxl.cash` finds 2.5.3 (checked 2026-12-0
 request of its own (docs/RELEASING.md, step 8).
 
 - 2.5.4: <https://github.com/microsoft/winget-pkgs/pull/497115>, opened 2026-12-04, after
-  the manifests installed, ran and uninstalled with winget 1.29.380 in Windows Sandbox.
+  the manifests installed, ran and uninstalled with winget 1.29.380 in Windows Sandbox;
+  approved and merged the same day, 3 hours 20 minutes after it was opened.
+- 2.5.5: <https://github.com/microsoft/winget-pkgs/pull/498143>, opened 2026-12-06, after
+  the same Sandbox test.
 
 ## Later: each needs GitHub stars
 
