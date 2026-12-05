@@ -81,7 +81,7 @@ fn open(
                     .filter(|item| seen.insert(item.command_line.clone()))
                     .map(|item| Line {
                         text: item.command_line.clone(),
-                        when: item.timestamp.and_then(|stamp| time_of(stamp.timestamp())),
+                        when: item.timestamp.and_then(|stamp| time_of(stamp.as_second())),
                     })
                     .collect()
             })

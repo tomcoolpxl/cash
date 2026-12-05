@@ -1,9 +1,6 @@
 use crate::{Prompt, PromptEditMode, PromptHistorySearch, PromptHistorySearchStatus, PromptViMode};
 
-use {
-    chrono::Local,
-    std::{borrow::Cow, env},
-};
+use std::{borrow::Cow, env};
 
 /// The default prompt indicator
 pub static DEFAULT_PROMPT_INDICATOR: &str = "> ";
@@ -143,8 +140,7 @@ fn format_working_dir(cwd: &std::path::Path, home: Option<&std::path::Path>) -> 
 }
 
 fn get_now() -> String {
-    let now = Local::now();
-    format!("{:>}", now.format("%m/%d/%Y %I:%M:%S %p"))
+    cash_win32::zone::Zone::Local.format(jiff::Timestamp::now(), "%m/%d/%Y %I:%M:%S %p")
 }
 
 #[cfg(test)]

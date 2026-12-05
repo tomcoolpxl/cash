@@ -102,7 +102,7 @@ foreach ($name in $entries.Keys) {
 }
 if ($body.Count -eq $commitsFrom) { $body += @('- No changes recorded.', '') }
 
-# The three ways to install, under every release's notes.
+# The ways to install, under every release's notes.
 $version = $Tag -replace '^v', ''
 $body += @(
     '## Install',
@@ -110,6 +110,7 @@ $body += @(
     "- **Portable**: unpack ``cash-$Tag-x86_64-pc-windows-msvc.zip`` anywhere and run ``cash.exe``. That one file is the whole shell; the licence notices are beside it.",
     "- **Installer**, per user, no admin: ``cash-$Tag-setup.exe``. Silent: ``/VERYSILENT /SUPPRESSMSGBOXES /NORESTART``. Unsigned, so a browser download shows SmartScreen once. Upgrade later with ``cash --update``.",
     '- **Scoop**: `scoop bucket add tomcoolpxl https://github.com/tomcoolpxl/scoop-bucket` then `scoop install cash`.',
+    '- **winget**: `winget install tomcoolpxl.cash` runs the installer above. A new version reaches winget once Microsoft has reviewed it, usually within a day of the release. The installer, and so winget, will not install beside a Scoop cash: pick one.',
     '',
     "Each ``.sha256`` file holds the asset's checksum. ``cash help installing`` has the details.",
     ''

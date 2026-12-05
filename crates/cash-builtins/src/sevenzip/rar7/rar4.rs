@@ -103,9 +103,14 @@ impl RarTime {
     fn ticks(self, zone: &cash_core::timefmt::Zone) -> Option<u64> {
         let date = self.dos_time >> 16;
         let time = self.dos_time & 0xFFFF;
-        let year = 1980 + i32::try_from(date >> 9).ok()?;
-        let naive = chrono::NaiveDate::from_ymd_opt(year, (date >> 5) & 15, date & 31)?
-            .and_hms_opt(time >> 11, (time >> 5) & 63, (time & 31) * 2)?;
+        let naive = cash_core::timefmt::wall_time(
+            1980 + i64::from(date >> 9),
+            (date >> 5) & 15,
+            date & 31,
+            time >> 11,
+            (time >> 5) & 63,
+            (time & 31) * 2,
+        )?;
         let unix = zone.local_to_unix(naive)?;
         let ticks = i128::from(unix) * 10_000_000 + i128::from(UNIX_EPOCH_TICKS);
         let extra = u64::from(self.low_second) * 10_000_000

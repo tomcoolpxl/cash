@@ -28,7 +28,9 @@ window on a Windows without Terminal). Three options:
 - **Also install Scoop**, off by default: runs Scoop's own installer last, for the rest of
   your command-line tools (`scoop install jq`).
 
-For scripts and winget, the setup runs silently:
+`winget install tomcoolpxl.cash` downloads this setup and runs it silently, with the
+three options that are on by default. Either way, the setup will not install beside a
+cash that Scoop installed. For scripts, the setup runs silently:
 
     ./cash-v1.5.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART \
         /TASKS=links,explorer,sh,scoop
@@ -50,6 +52,7 @@ Scoop gets no such prompt.
 
 The new version goes into a directory of its own and `current` moves to it: the windows
 you have open keep running the version they started with, new windows get the new one.
+Windows' list of apps (Settings > Apps, `winget list`) shows the new version too.
 Version directories no window runs any more are removed. A cash installed by Scoop says
 `scoop update cash` instead; a cash unpacked from the zip by hand says where to download
 the new one.

@@ -75,7 +75,9 @@ fn the_three_are_builtins_with_pages() {
 
 /// Both ways with Windows' own: `tar.exe` (bsdtar, on libarchive) reads what cash's zip
 /// writes and writes what cash's unzip reads; so does `PowerShell`'s .NET, whose
-/// Compress-Archive writes `\` between a name's parts.
+/// Compress-Archive writes `\` between a name's parts. .NET's reader is called itself, in
+/// the two-argument form every .NET has: Expand-Archive on GitHub's runner image of
+/// 2026-11-29 calls a form Windows `PowerShell`'s .NET lacks, and fails before it reads.
 #[test]
 fn windows_and_cash_read_each_others_archives() {
     let scratch = Scratch::new("zip-windows");
@@ -87,14 +89,20 @@ fn windows_and_cash_read_each_others_archives() {
          cmp x/src/big.txt src/big.txt && echo same; \
          \"$t\" -a -cf w.zip src; unzip -tq w.zip; unzip -p w.zip src/sub/b.txt; \
          powershell -NoProfile -Command 'Compress-Archive -Path src -DestinationPath p.zip; \
-         Expand-Archive -Path c.zip -DestinationPath e' && cat e/src/a.txt; \
+         Add-Type -AssemblyName System.IO.Compression.FileSystem; \
+         [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path c.zip).Path, (Join-Path $PWD e))' \
+         && cat e/src/a.txt; \
          unzip -tq p.zip; unzip -p p.zip src/sub/b.txt",
     );
     assert_eq!(out.code, 0, "{}", out.stderr);
+    // The last command's status is the run's, so a step that failed before it shows
+    // only in what it wrote to stderr.
     assert_eq!(
         out.stdout,
         "hello\nworld\nsame\nNo errors detected in compressed data of w.zip.\nworld\nhello\n\
-         No errors detected in compressed data of p.zip.\nworld"
+         No errors detected in compressed data of p.zip.\nworld",
+        "stderr: {}",
+        out.stderr
     );
 }
 

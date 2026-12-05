@@ -4,7 +4,6 @@ use std::fmt::Write as _;
 use std::io;
 
 use cash_core::timefmt::Zone;
-use chrono::{DateTime, Utc};
 
 /// Windows' own words for an error, as 7-Zip's `MyFormatMessage` gives them.
 pub(super) fn system_message(error: &io::Error) -> String {
@@ -49,13 +48,12 @@ fn unix_of(ticks: u64) -> (i64, u32) {
 /// `UtcFileTime_To_LocalDosTime`: FILETIME ticks as an MS-DOS time in `zone`, rounded up
 /// to the two seconds it counts in, within its years, 1980 to 2107.
 pub(super) fn dos_time(zone: &Zone, ticks: u64) -> u32 {
-    use chrono::{Datelike, Timelike};
     const LOW: u32 = 0x0021_0000;
     const HIGH: u32 = 0xFF9F_BF7D;
     let (seconds, rest) = unix_of(ticks);
     let mut seconds = seconds + i64::from(rest != 0);
     seconds += seconds.rem_euclid(2);
-    let Some(utc) = DateTime::<Utc>::from_timestamp(seconds, 0) else {
+    let Ok(utc) = jiff::Timestamp::from_second(seconds) else {
         return LOW;
     };
     let local = zone.to_local(utc);
@@ -66,13 +64,14 @@ pub(super) fn dos_time(zone: &Zone, ticks: u64) -> u32 {
     if year > 2107 {
         return HIGH;
     }
+    let field = |value: i8| u32::from(value.unsigned_abs());
     let year = u32::try_from(year - 1980).unwrap_or(0);
     (year << 25)
-        | (local.month() << 21)
-        | (local.day() << 16)
-        | (local.hour() << 11)
-        | (local.minute() << 5)
-        | (local.second() / 2)
+        | (field(local.month()) << 21)
+        | (field(local.day()) << 16)
+        | (field(local.hour()) << 11)
+        | (field(local.minute()) << 5)
+        | (field(local.second()) / 2)
 }
 
 /// A time as 7-Zip lists it: `YYYY-MM-DD HH:MM:SS` in the shell's zone, with `digits`
@@ -87,7 +86,7 @@ pub(super) fn time_ns(zone: &Zone, ticks: u64, extra: u8, digits: usize) -> Stri
         return String::new();
     }
     let (seconds, rest) = unix_of(ticks);
-    let Some(when) = DateTime::<Utc>::from_timestamp(seconds, 0) else {
+    let Ok(when) = jiff::Timestamp::from_second(seconds) else {
         return String::new();
     };
     let mut text = zone.format(when, "%Y-%m-%d %H:%M:%S");

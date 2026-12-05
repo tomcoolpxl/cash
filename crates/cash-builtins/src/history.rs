@@ -121,7 +121,7 @@ impl builtins::Command for HistoryCommand {
             read_file: file(&self.append_file_to_session),
             write_file: file(&self.write_session_to_file),
             time_format: context.shell.history_time_format(),
-            zone: cash_core::timefmt::Zone::of_shell(context.shell),
+            zone: cash_core::timefmt::zone_of_shell(context.shell),
         };
 
         let stdout = context.stdout();
@@ -258,11 +258,9 @@ fn display_history(
     let skip_count = item_count.saturating_sub(max_entries.unwrap_or(item_count));
 
     for (i, item) in history.iter().skip(skip_count).enumerate() {
-        // A specifier chrono does not know panicked here.
+        // A specifier Git Bash does not know gives nothing, as there.
         let formatted_timestamp = match (item.timestamp, &config.time_format) {
-            (Some(timestamp), Some(time_format)) => config
-                .zone
-                .format(timestamp.with_timezone(&chrono::Utc), time_format),
+            (Some(timestamp), Some(time_format)) => config.zone.format(timestamp, time_format),
             _ => String::new(),
         };
 

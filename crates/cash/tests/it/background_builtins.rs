@@ -148,10 +148,13 @@ fn a_job_that_starts_no_program_is_known_by_a_number_of_its_own() {
 
 #[test]
 fn subshells_at_once_are_limited_to_256() {
-    // 135 compound stages at once: past the old limit of 128, which failed them.
-    let stages = "{ sleep 1; } | ".repeat(135);
+    // 135 compound stages at once: past the old limit of 128, which failed them. The
+    // pipeline is built and run by `eval`: Microsoft Defender's machine-learning check of
+    // command lines blocks a process started with the 135 stages in its own command line
+    // (`Trojan:Win32/Commando.C!ml`, seen 2026-12-04, whatever the program).
     check(&[(
-        &format!("{stages}{{ true; }}; echo \"stages $?\""),
+        "p=; for ((i = 0; i < 135; i++)); do p+='{ sleep 1; } | '; done; \
+         eval \"$p{ true; }\"; echo \"stages $?\"",
         "stages 0",
     )]);
 

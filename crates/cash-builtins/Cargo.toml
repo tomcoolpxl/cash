@@ -135,7 +135,7 @@ cash-parser = { workspace = true }
 cash-picker = { workspace = true }
 # The manual's pages, which `help` prints and `man` browses.
 cash-man = { workspace = true }
-chrono = { workspace = true }
+jiff = { workspace = true }
 clap = { workspace = true, features = ["derive", "wrap_help"] }
 fancy-regex = { workspace = true }
 # `grep`: ripgrep's library crates for the matcher and the line-oriented searcher; the

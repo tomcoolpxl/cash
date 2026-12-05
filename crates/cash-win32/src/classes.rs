@@ -197,7 +197,7 @@ pub fn announce_associations() {
     }
 }
 
-fn read_string(hive: HKEY, path: &str, name: Option<&str>) -> Option<String> {
+pub(crate) fn read_string(hive: HKEY, path: &str, name: Option<&str>) -> Option<String> {
     let subkey = to_wide_nul(path);
     let name = name.map(to_wide_nul);
     let name_ptr = name.as_ref().map_or(std::ptr::null(), |name| name.as_ptr());
@@ -226,7 +226,7 @@ fn read_string(hive: HKEY, path: &str, name: Option<&str>) -> Option<String> {
 }
 
 /// An open registry key, closed when dropped.
-struct Key(HKEY);
+pub(crate) struct Key(pub(crate) HKEY);
 
 impl Drop for Key {
     fn drop(&mut self) {
@@ -260,7 +260,7 @@ fn create(path: &str) -> io::Result<Key> {
     }
 }
 
-fn set_string(key: &Key, name: Option<&str>, value: &str) -> io::Result<()> {
+pub(crate) fn set_string(key: &Key, name: Option<&str>, value: &str) -> io::Result<()> {
     let name = name.map(to_wide_nul);
     let name_ptr = name.as_ref().map_or(std::ptr::null(), |name| name.as_ptr());
     let data = to_wide_nul(value);
@@ -275,6 +275,6 @@ fn set_string(key: &Key, name: Option<&str>, value: &str) -> io::Result<()> {
     }
 }
 
-fn os_error(status: WIN32_ERROR) -> io::Error {
+pub(crate) fn os_error(status: WIN32_ERROR) -> io::Error {
     io::Error::from_raw_os_error(i32::try_from(status).unwrap_or(i32::MAX))
 }

@@ -133,7 +133,7 @@ impl builtins::Command for PrintfCommand {
         };
 
         // `%(…)T` shows times in the zone `TZ` names (the user, 2026-10-04).
-        let zone = cash_core::timefmt::Zone::of_shell(context.shell);
+        let zone = cash_core::timefmt::zone_of_shell(context.shell);
 
         if has_count_spec(fmt) {
             let mut output = Vec::new();
@@ -613,12 +613,10 @@ impl TimeFormat {
     /// `argument` is a clean decimal (see `numbers`), or empty when there was none.
     fn render(&self, argument: &str, zone: &Zone) -> String {
         let when = match argument.parse::<i64>().unwrap_or(0) {
-            _ if argument.is_empty() => Some(chrono::Utc::now()),
-            -1 => Some(chrono::Utc::now()),
-            -2 => Some(chrono::DateTime::<chrono::Utc>::from(
-                cash_core::timefmt::shell_started(),
-            )),
-            seconds => chrono::DateTime::from_timestamp(seconds, 0),
+            _ if argument.is_empty() => Some(jiff::Timestamp::now()),
+            -1 => Some(jiff::Timestamp::now()),
+            -2 => jiff::Timestamp::try_from(cash_core::timefmt::shell_started()).ok(),
+            seconds => jiff::Timestamp::from_second(seconds).ok(),
         };
         // An empty format is the locale's time, as in Bash.
         let format = if self.format.is_empty() {

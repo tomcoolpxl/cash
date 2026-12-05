@@ -1251,6 +1251,13 @@ interactive prompt a missing command names its `winget` and `scoop` packages. Tu
 Velopack and a per-user MSI; background polling and silent self-replacement, since a shell
 that changes overnight surprises script authors; a paid certificate or SignPath.
 
+winget took the package on 2026-12-03 (2.5.3). Each later release gets its winget pull
+request from the working session that makes the release, by hand (the user, 2026-12-04).
+Turned down: WinGet Releaser in the release workflow, which needs a classic token with
+`public_repo` in the repository's secrets, and leaving winget at its first version. In the
+same pick, `cash --update` was made to keep the setup's entry in Windows' list of apps at
+the version it installs, which `winget list` and `winget upgrade` read.
+
 ### D85 — A Start-menu entry and "Open cash here" in Explorer
 
 The user's picks, 2026-10-23, from the comparison with Git Bash's own setup. Both open
@@ -1343,3 +1350,12 @@ no); requiring a font with the sextants. Tests are light, as the user asked: the
   be kept (pure-bash-bible's MIT, Lucent's for the One True Awk). Greg's Wiki states no
   licence, so its snippets stay as they are and no more are taken; the Advanced
   Bash-Scripting Guide's licence restricts modified copies, so none are taken from it.
+- **A dependency RustSec calls unmaintained is replaced before the next release, not
+  ignored** (the user, 2026-12-04): chrono and chrono-tz (RUSTSEC-2026-0543 and -0555,
+  2026-11-17; chrono's maintainer points to jiff) gave way to jiff, already in cash's
+  tree through uutils' `date`. Turned down: ignore entries in `deny.toml`, and releasing
+  2.5.4 first. Times now live in `cash_win32::zone`: Bash's own formats (a prompt's
+  `\D{…}`, `printf`'s `%(…)T`, `HISTTIMEFORMAT`) follow Git Bash's strftime, newlib's,
+  where a specifier it does not know empties the whole result; `ls`, `stat` and `diff`
+  follow GNU's through jiff's strtime; Windows' own zone is named as Cygwin names it
+  (`RST`, `RDT`), where chrono showed `+01:00`.

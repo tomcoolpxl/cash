@@ -115,7 +115,7 @@ fn apply_mode(mut mode: u32, changes: &[ModeChange], dir: bool) -> u32 {
 /// A date of `--mtime`, `-N` and `--newer-mtime`: `@SECONDS`, `YYYY-MM-DD[ HH:MM[:SS]]`
 /// in the shell's zone, or a file's own time when it names one.
 fn parse_date(text: &str, zone: &cash_core::timefmt::Zone, path: &Path) -> Option<Timestamp> {
-    use chrono::{NaiveDate, NaiveDateTime};
+    use jiff::civil::{Date, DateTime, Time};
     let text = text.trim();
     if text.starts_with(['/', '.']) || (path.exists() && !text.starts_with('@')) {
         return fs::metadata(path)
@@ -147,14 +147,14 @@ fn parse_date(text: &str, zone: &cash_core::timefmt::Zone, path: &Path) -> Optio
         "%Y-%m-%dT%H:%M",
     ]
     .iter()
-    .find_map(|format| NaiveDateTime::parse_from_str(text, format).ok())
+    .find_map(|format| DateTime::strptime(format, text).ok())
     .or_else(|| {
-        NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        Date::strptime("%Y-%m-%d", text)
             .ok()
-            .and_then(|d| d.and_hms_opt(0, 0, 0))
+            .map(|d| d.to_datetime(Time::midnight()))
     })?;
     let seconds = if utc {
-        naive.and_utc().timestamp()
+        jiff::tz::Offset::UTC.to_timestamp(naive).ok()?.as_second()
     } else {
         zone.local_to_unix(naive)?
     };
