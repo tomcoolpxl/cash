@@ -90,7 +90,7 @@ grep-searcher = "0.1.17"
 indent = "0.1.1"
 insta = "1.47.1"
 itertools = "0.15.0"
-jiff = "0.2.41"
+jiff = "1.1.0"
 mimalloc = { version = "0.1", default-features = false }
 nu-ansi-term = "0.50.3"
 pretty_assertions = "1.4.1"
