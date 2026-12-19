@@ -153,17 +153,36 @@ fn no_logo_prints_only_the_facts() {
 
 #[test]
 fn lists_all_accessible_drives_regardless_of_working_directory() {
-    let drives: Vec<_> = cash_win32::sysinfo::logical_drives()
+    // Asked as `coolfetch` asks them, so that a drive in trouble, a damaged floppy, holds
+    // up neither: a drive that answers is listed by its size, one too slow by its name.
+    let local: Vec<_> = cash_win32::sysinfo::logical_drives()
         .into_iter()
         .filter(|drive| {
-            let root = std::path::PathBuf::from(format!("{drive}/"));
-            !cash_win32::sysinfo::is_network_drive(&root)
-                && cash_win32::sysinfo::disk_usage(&root).is_some()
+            !cash_win32::sysinfo::is_network_drive(std::path::Path::new(&format!("{drive}/")))
         })
         .collect();
-    assert!(!drives.is_empty(), "expected at least the system drive");
+    let roots: Vec<_> = local
+        .iter()
+        .map(|drive| std::path::PathBuf::from(format!("{drive}/")))
+        .collect();
+    let answers = cash_win32::sysinfo::disk_usages(&roots, std::time::Duration::from_secs(2));
+    let drives: Vec<_> = local
+        .iter()
+        .zip(&answers)
+        .filter(|(_, answer)| **answer != cash_win32::sysinfo::DiskAnswer::Failed)
+        .map(|(drive, _)| drive.clone())
+        .collect();
+    // Only a drive that answered is a working directory: starting in one that does not
+    // would wait for it.
+    let answered: Vec<_> = local
+        .iter()
+        .zip(&answers)
+        .filter(|(_, answer)| matches!(answer, cash_win32::sysinfo::DiskAnswer::Usage { .. }))
+        .map(|(drive, _)| drive.clone())
+        .collect();
+    assert!(!answered.is_empty(), "expected at least the system drive");
 
-    for cwd in &drives {
+    for cwd in &answered {
         let out = cash_command()
             .current_dir(format!("{cwd}/"))
             .args(["-c", "coolfetch --no-color --no-logo"])

@@ -307,6 +307,13 @@ fn paint(value: &str, colour: &str, enabled: bool) -> String {
     }
 }
 
+/// How long the drives are waited for, all of them asked at once, each on a thread of its
+/// own. A drive with a damaged disk in it holds the question for minutes while Windows
+/// retries its reads, and `coolfetch` often runs as a terminal opens, from `~/.bashrc`: a
+/// USB floppy held new terminals at a blinking cursor for minutes. A healthy drive answers
+/// in a millisecond, so the wait costs nothing unless a drive is in trouble.
+const DRIVE_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 /// Every line to the right of the logo, in order.
 #[allow(
     clippy::too_many_lines,
@@ -381,20 +388,37 @@ fn collect<SE: cash_core::ShellExtensions>(
         facts.push((String::from("Memory"), format_usage(total, available)));
     }
 
-    for drive in cash_win32::sysinfo::logical_drives() {
-        // Query the root, not `D:`, which means that drive's current directory.
-        let root = std::path::PathBuf::from(std::format!("{drive}/"));
-        if cash_win32::sysinfo::is_network_drive(&root) {
-            facts.push((
-                std::format!("Disk ({drive})"),
-                String::from("Network drive"),
-            ));
+    // The root, not `D:`, which means that drive's current directory.
+    let drives: Vec<(String, std::path::PathBuf, bool)> = cash_win32::sysinfo::logical_drives()
+        .into_iter()
+        .map(|drive| {
+            let root = std::path::PathBuf::from(std::format!("{drive}/"));
+            let network = cash_win32::sysinfo::is_network_drive(&root);
+            (drive, root, network)
+        })
+        .collect();
+    let local: Vec<std::path::PathBuf> = drives
+        .iter()
+        .filter(|(_, _, network)| !network)
+        .map(|(_, root, _)| root.clone())
+        .collect();
+    let mut answers = cash_win32::sysinfo::disk_usages(&local, DRIVE_WAIT).into_iter();
+    for (drive, _, network) in drives {
+        let label = std::format!("Disk ({drive})");
+        if network {
+            facts.push((label, String::from("Network drive")));
             continue;
         }
-        let Some((total, free)) = cash_win32::sysinfo::disk_usage(&root) else {
-            continue;
-        };
-        facts.push((std::format!("Disk ({drive})"), format_usage(total, free)));
+        match answers.next() {
+            Some(cash_win32::sysinfo::DiskAnswer::Usage { total, free }) => {
+                facts.push((label, format_usage(total, free)));
+            }
+            Some(cash_win32::sysinfo::DiskAnswer::Late) => {
+                facts.push((label, String::from("Not responding")));
+            }
+            // No disk in the drive, or none Windows can read: nothing to say.
+            Some(cash_win32::sysinfo::DiskAnswer::Failed) | None => {}
+        }
     }
 
     let addresses = cash_win32::sysinfo::local_ipv4_addresses();
