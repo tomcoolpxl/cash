@@ -3760,3 +3760,17 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   and cargo's new unused-dependency warning on cash-awk's `regex` and cash-core's
   `async-trait`, both removed. Each round was checked on 1.99.1 before the push; the
   toolchain pull request then passed every check and merged itself (2026-12-05).
+- **A new terminal sat at a blinking cursor for minutes** (the user, 2026-12-19): done
+  2026-12-19. Two tabs of 2.5.5 hung at once, no child processes, no CPU, each with
+  `~/.bashrc` open: the shell was still reading it, and the one thing in it that asks
+  the machine anything is `coolfetch`. It asked every drive but a network one for its
+  size, A: included, a TEAC USB floppy drive (`sfloppy`) with a disk in it that does not
+  read cleanly: the System log has the driver's "retried" warnings (event 153,
+  `READ(10)` on `\Device\Floppy0`) during the hang, and since 2026-12-16, when they
+  began. `GetDiskFreeSpaceExW` takes no timeout, so the call, and the shell with it,
+  waited out the retries; both tabs came loose together when the drive gave up, about
+  three minutes in. `coolfetch` now asks every drive at once, each on a thread of its
+  own that fails critical errors (no "insert a disk" box), and waits half a second in
+  all: a drive that has not answered shows `Not responding` and holds up nothing, while
+  its thread ends whenever Windows lets go of it. The integration test that asked every
+  drive directly, which would have hung the same way here, asks the same way.

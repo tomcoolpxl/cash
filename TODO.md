@@ -503,6 +503,16 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   `shutdown_flag` between them would end it within a piece; that means taking
   lzma-rust2 (20.5k lines) in as cash's own, as crossterm was (`[patch.crates-io]`).
 
+- **`df` with no arguments likely waits on a damaged floppy as `coolfetch` did**
+  (2026-12-19, found fixing `coolfetch`'s hang, docs/DONE.md): uucore's volume list
+  (`fsext/windows.rs`) walks every volume with `FindFirstVolumeW` and asks each with
+  `GetVolumeInformationW` and then its size, on the one thread, with no time limit, so a
+  USB floppy whose disk the driver keeps retrying should hold `df` for minutes. Not run
+  against the drive: it would have held the user's new terminals again. On Linux a
+  floppy is listed only once mounted; on Windows every drive letter is, so this is a
+  Windows difference. `coolfetch`'s fix (`sysinfo::disk_usages`, one thread a drive,
+  half a second in all) would carry over, with such a drive shown as not answering.
+
 ---
 
 ## Decided, written down so it is not decided twice
