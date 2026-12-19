@@ -636,6 +636,88 @@ pub fn disk_usage(path: &std::path::Path) -> Option<(u64, u64)> {
     Some((total, free))
 }
 
+/// What a drive said when [`disk_usages`] asked it for its size.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DiskAnswer {
+    /// Its total and free bytes.
+    Usage {
+        /// Total bytes.
+        total: u64,
+        /// Free bytes.
+        free: u64,
+    },
+    /// The question failed: no disk in the drive, or a volume Windows cannot read.
+    Failed,
+    /// No answer in the time given.
+    Late,
+}
+
+/// The total and free bytes of each drive root, asked all at once, each on a thread of its
+/// own, with the answers waited for no longer than `wait` in all.
+///
+/// cash: `GetDiskFreeSpaceExW` takes no timeout, and a drive with a damaged disk in it, a
+/// floppy or a scratched DVD, holds the call for minutes while its driver retries the
+/// reads. `coolfetch`, run from `~/.bashrc`, held new terminals at a blinking cursor that
+/// long. A drive that has not answered in time is [`DiskAnswer::Late`], and its thread
+/// ends on its own whenever Windows lets go of it. Each asking thread fails critical
+/// errors, so a drive with no disk in it answers [`DiskAnswer::Failed`] at once instead of
+/// asking for a disk in a message box.
+#[must_use]
+pub fn disk_usages(roots: &[std::path::PathBuf], wait: std::time::Duration) -> Vec<DiskAnswer> {
+    ask_within(roots, wait, disk_usage)
+}
+
+/// Runs `ask` on each root, each on a thread of its own, and keeps the answers that come
+/// within `wait`; the rest are [`DiskAnswer::Late`].
+fn ask_within(
+    roots: &[std::path::PathBuf],
+    wait: std::time::Duration,
+    ask: fn(&std::path::Path) -> Option<(u64, u64)>,
+) -> Vec<DiskAnswer> {
+    let deadline = std::time::Instant::now() + wait;
+    let (sender, receiver) = std::sync::mpsc::channel();
+    for (index, root) in roots.iter().enumerate() {
+        let sender = sender.clone();
+        let root = root.clone();
+        // A thread that cannot start leaves its drive late: asking on this thread instead
+        // is the wait this function is here to avoid.
+        let _thread = std::thread::Builder::new()
+            .name(String::from("disk-usage"))
+            .spawn(move || {
+                fail_critical_errors_on_this_thread();
+                let answer = ask(&root).map_or(DiskAnswer::Failed, |(total, free)| {
+                    DiskAnswer::Usage { total, free }
+                });
+                // Nobody is listening any more when the answer comes late, which is fine.
+                let _sent = sender.send((index, answer));
+            });
+    }
+    // Once every thread has answered, the channel closes and the wait ends early.
+    drop(sender);
+
+    let mut answers = vec![DiskAnswer::Late; roots.len()];
+    while let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) {
+        let Ok((index, answer)) = receiver.recv_timeout(left) else {
+            break;
+        };
+        if let Some(slot) = answers.get_mut(index) {
+            *slot = answer;
+        }
+    }
+    answers
+}
+
+/// Makes Windows fail a critical error on this thread, above all a drive with no disk in
+/// it, instead of asking the user for one in a message box and waiting for them.
+fn fail_critical_errors_on_this_thread() {
+    use windows_sys::Win32::System::Diagnostics::Debug::{
+        SEM_FAILCRITICALERRORS, SetThreadErrorMode,
+    };
+
+    // SAFETY: the mode is a documented flag, and the old mode may be null.
+    unsafe { SetThreadErrorMode(SEM_FAILCRITICALERRORS, std::ptr::null_mut()) };
+}
+
 /// What `stat -f` reports of the volume holding a path, as `statfs` reports a Linux file
 /// system's.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1035,6 +1117,57 @@ mod tests {
         assert!(
             busy.abs_diff(machine) <= machine / 2 + 1_000_000,
             "per-processor busy {busy}, machine {machine}"
+        );
+    }
+
+    /// A stand-in for drives: `slow` holds the question as a damaged floppy does, `empty`
+    /// has no disk in it, and the rest answer at once.
+    fn ask_a_stand_in(root: &std::path::Path) -> Option<(u64, u64)> {
+        match root.to_str() {
+            Some("slow") => {
+                std::thread::sleep(std::time::Duration::from_secs(600));
+                Some((1, 1))
+            }
+            Some("empty") => None,
+            _ => Some((10, 4)),
+        }
+    }
+
+    #[test]
+    fn a_drive_that_does_not_answer_in_time_holds_up_nothing() {
+        let roots = ["fast", "slow", "empty"].map(std::path::PathBuf::from);
+        let started = std::time::Instant::now();
+        let answers = ask_within(&roots, std::time::Duration::from_secs(5), ask_a_stand_in);
+        assert_eq!(
+            answers,
+            [
+                DiskAnswer::Usage { total: 10, free: 4 },
+                DiskAnswer::Late,
+                DiskAnswer::Failed
+            ]
+        );
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn drives_that_all_answer_are_not_waited_for_to_the_end() {
+        let roots = ["C", "D", "empty"].map(std::path::PathBuf::from);
+        let started = std::time::Instant::now();
+        let answers = ask_within(&roots, std::time::Duration::from_secs(600), ask_a_stand_in);
+        assert_eq!(answers.len(), 3);
+        assert!(!answers.contains(&DiskAnswer::Late), "{answers:?}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(60));
+    }
+
+    #[test]
+    fn the_system_drive_answers_through_its_own_thread() {
+        let answers = disk_usages(
+            &[crate::fs::system_drive_root()],
+            std::time::Duration::from_secs(30),
+        );
+        assert!(
+            matches!(answers.as_slice(), [DiskAnswer::Usage { total, free }] if total >= free && *total > 0),
+            "{answers:?}"
         );
     }
 
