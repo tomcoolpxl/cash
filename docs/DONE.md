@@ -3901,3 +3901,13 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   its `post_install` runs `cash --agent-bash`, as the setup's finish step does, so
   `current\agent\bash.exe` is there for Claude Code after `scoop install` or
   `scoop update`. Synced to the bucket with `scripts/sync-bucket.py`.
+- **No console window flashes under Claude Code** (the user, 2026-12-21, with cash as
+  the desktop app's Bash): Claude starts its shell `DETACHED_PROCESS` (Node's
+  `detached`), so cash had no console and every console program it ran got a window of
+  its own, up and away again. cash now makes itself a console without a window at
+  startup (`AllocConsoleWithOptions`, Windows 11 24H2 and later, looked up at run time),
+  which the programs it starts share, as Git Bash's runtime does with its hidden one;
+  conhost never hands a windowless console to Windows Terminal, where a hidden window
+  can be shown anyway. The standard handles stay as they were, and `/dev/tty` on a
+  console without a window is no terminal, so `read < /dev/tty` still fails at once
+  rather than waiting on keys nobody can type. `help agents` says so.

@@ -38,7 +38,8 @@ fn main() {
         // Honest reporting rather than an implied guarantee: D6's containment either is
         // or is not in force, and cash should be able to say which.
         eprintln!(
-            "cash: session job {}, utf8 console {}, nested in another job {}",
+            "cash: session job {}, utf8 console {}, nested in another job {}, \
+             windowless console made {}",
             if state.job_installed {
                 "installed"
             } else {
@@ -50,6 +51,11 @@ fn main() {
                 "unavailable"
             },
             if state.nested { "yes" } else { "no" },
+            if state.windowless_console {
+                "yes"
+            } else {
+                "no"
+            },
         );
     }
 

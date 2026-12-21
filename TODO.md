@@ -33,6 +33,8 @@ tail, cp, sort, split, bc, awk, diffutils, 7z, reedline and coreutils 0.13.
 
 1. **cash as Claude Code's Bash**: done, with Scoop's `post_install` (docs/DONE.md).
 2. **The #28 upstreams**: done, all of them (docs/DONE.md).
+3. **A console window flashed for every program** cash ran as the Claude desktop app's
+   Bash (the user, 2026-12-21): done, a console without a window (docs/DONE.md).
 
 ## The phase before (2026-11-01, done, released as 2.5.0)
 
@@ -452,6 +454,23 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   the standard handles, would lift the limit.
 
 ## Found along the way
+
+- **`cmd //c` opens an interactive cmd under cash** (2026-12-21, cash as Claude Code's
+  Bash): agents write Git Bash's `cmd //c echo hi`, where MSYS turns `//c` into `/c`;
+  cash passes `//c` as written, cmd does not know it and waits at its prompt (in Claude's
+  tool, until the timeout). `cmd /c` works. Whether cash should rewrite this one
+  spelling, or `cash help agents` say so, is the user's call.
+- **The bash3boilerplate corpus case fails locally, not in CI** (2026-12-21, 2.6.0 the
+  same): its templater runs `sed -e "s#\${VAR}#${!VAR}#g"` for every exported variable,
+  and here five end in a backslash (`AMDRMSDKPATH`, `SBT_HOME`, `VBOX_MSI_INSTALL_PATH`,
+  `PATH`, `PSModulePath`), so the closing `#` becomes `\#`. cash's run prints "sed: -e
+  expression #1, char 56: unterminated `s' command" and stops with status 1; Git Bash's,
+  with the same values, does not. Not looked into further: whether Git Bash's sed or
+  the corpus runner's environment for each shell makes the difference.
+- **A program that asks on the console waits unseen under Claude Code** (2026-12-21):
+  with the windowless console, a password prompt or `pause` from a program cash runs as
+  Claude's Bash waits until the tool's timeout, as under Git Bash; before, its own
+  console window showed the prompt. Noted, not fixable without a window.
 
 - **cash's awk has none of gawk's extensions that 146 of gawk's own tests use**
   (2026-10-31, gawk's test suite as a corpus case, docs/DONE.md): typeof, `@/regex/`

@@ -873,6 +873,63 @@ fn the_session_job_is_installed() {
     );
 }
 
+#[test]
+fn started_with_no_console_cash_makes_one_without_a_window_its_programs_share() {
+    // Claude Code's Bash tool starts its shell `DETACHED_PROCESS` (Node's `detached`), and
+    // every console program such a cash ran got a console window of its own, which
+    // flashed up and away. cash now makes itself one without a window, as Git Bash's
+    // runtime does, and what it starts shares it: the child cash finds a console.
+    use std::os::windows::process::CommandExt as _;
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    const DETACHED_PROCESS: u32 = 0x0000_0008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+    // SAFETY: kernel32 is loaded in every process; the name is NUL terminated.
+    let kernel32 = unsafe { GetModuleHandleA(c"kernel32.dll".as_ptr().cast()) };
+    let supported = !kernel32.is_null()
+        // SAFETY: a loaded module and a NUL-terminated name.
+        && unsafe { GetProcAddress(kernel32, c"AllocConsoleWithOptions".as_ptr().cast()) }
+            .is_some();
+    let out = output_of(
+        cash_command()
+            .args([
+                "-c",
+                r#""$0" -c 'read -r x; echo "read $?"; echo hi > /dev/tty; echo "tty $?"'"#,
+            ])
+            .env("CASH_DEBUG_SESSION", "1")
+            .stdin(Stdio::null())
+            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP),
+    );
+    let lines: Vec<&str> = out
+        .stderr
+        .lines()
+        .filter(|line| line.starts_with("cash: session job"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{}", out.stderr);
+    let made = if supported { "yes" } else { "no" };
+    assert!(
+        lines[0].ends_with(&format!("windowless console made {made}")),
+        "{}",
+        out.stderr
+    );
+    assert!(
+        lines[1].ends_with("windowless console made no"),
+        "{}",
+        out.stderr
+    );
+    if supported {
+        assert!(lines[1].contains("utf8 console on"), "{}", out.stderr);
+    }
+    // Its stdin stays what it was given, not the hidden console's keyboard, and the
+    // console nobody sees is no terminal, in the cash that made it and the one below.
+    assert_eq!(out.stdout, "read 1\ntty 1");
+    assert!(
+        out.stderr.contains("/dev/tty: No such device or address"),
+        "{}",
+        out.stderr
+    );
+}
+
 // ---------------------------------------------------------------------------
 // D13 / D19 / D21 / D22 — signals.
 // ---------------------------------------------------------------------------

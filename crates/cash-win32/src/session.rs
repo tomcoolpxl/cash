@@ -46,6 +46,10 @@ pub struct SessionState {
     /// or VS Code's. Nested jobs have worked since Windows 8, so this is informational
     /// rather than a problem.
     pub nested: bool,
+
+    /// Whether cash, started with no console, made itself one without a window
+    /// ([`console::make_windowless_console_if_none`]).
+    pub windowless_console: bool,
 }
 
 /// The session job, held for the process lifetime. A static is never dropped, so this
@@ -101,6 +105,11 @@ pub fn install() -> (Option<JobObject>, SessionState) {
         None => false,
     };
 
+    // Started with no console (Claude Code's Bash tool): one without a window, before the
+    // code page is set on it and before any program starts, so that none gets a console
+    // window of its own.
+    let windowless_console = console::make_windowless_console_if_none();
+
     // Before any program can change them (D68).
     console::remember_starting_modes();
     let utf8_console = console::set_utf8_code_page().is_ok();
@@ -113,6 +122,7 @@ pub fn install() -> (Option<JobObject>, SessionState) {
             job_installed,
             utf8_console,
             nested,
+            windowless_console,
         },
     )
 }

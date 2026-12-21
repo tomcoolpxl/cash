@@ -199,6 +199,11 @@ pub fn open_console(access: crate::sys::fs::Access) -> std::io::Result<std::fs::
         Access::Read | Access::ReadWrite => "CONIN$",
         Access::Write => "CONOUT$",
     };
+    // A console without a window is no terminal: nobody would see what is written to it,
+    // and a read would wait for keys nobody can type.
+    if cash_win32::console::is_windowless() {
+        return Err(std::io::Error::other("No such device or address"));
+    }
     std::fs::File::options()
         .read(true)
         .write(true)

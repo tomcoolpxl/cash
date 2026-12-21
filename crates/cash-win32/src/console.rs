@@ -509,6 +509,118 @@ fn output_modes_set(output: &std::fs::File) -> bool {
     wanted != current && unsafe { SetConsoleMode(output.as_raw_handle(), wanted) != 0 }
 }
 
+/// Gives cash a console without a window when it started with none at all; whether it
+/// made one.
+///
+/// A program started `DETACHED_PROCESS` has no console: Claude Code's Bash tool starts
+/// its shell so (Node's `detached`). Every console program such a shell starts then gets
+/// a new console of its own, whose window flashes up and away, one per `git`, `python`
+/// or bundled tool. Git Bash's runtime makes itself a hidden console for this
+/// (msys2-runtime's `need_invisible`), which its children share; this does the same with
+/// Windows 11 24H2's `AllocConsoleWithOptions` and no window at all, which conhost never
+/// hands to Windows Terminal. On an older Windows nothing changes.
+///
+/// The standard handles stay as they were, pipes and absent ones alike: an absent stdin
+/// turned into the hidden console's keyboard would leave `read` waiting for ever. A
+/// program that asks on the console itself (a password prompt) waits on one nobody sees,
+/// as under Git Bash, where before its own window flashed up.
+pub fn make_windowless_console_if_none() -> bool {
+    use windows_sys::Win32::System::Console::{
+        GetConsoleCP, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
+        SetStdHandle,
+    };
+
+    // SAFETY: no arguments; 0 when the process has no console.
+    if unsafe { GetConsoleCP() } != 0 {
+        return false;
+    }
+    let Some(allocate) = alloc_console_with_options() else {
+        return false;
+    };
+    let handles = [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE]
+        // SAFETY: a valid standard handle id; it only reads the process's table.
+        .map(|which| (which, unsafe { GetStdHandle(which) }));
+    let options = AllocConsoleOptions {
+        mode: ALLOC_CONSOLE_MODE_NO_WINDOW,
+        use_show_window: 0,
+        show_window: 0,
+    };
+    let mut result = 0;
+    // SAFETY: both pointers are to live locals of the layout consoleapi.h gives.
+    let status = unsafe { allocate(&raw const options, &raw mut result) };
+    for (which, handle) in handles {
+        // SAFETY: as above; `handle` is what the process had, put back unchanged.
+        if unsafe { GetStdHandle(which) } != handle {
+            // SAFETY: as above.
+            unsafe { SetStdHandle(which, handle) };
+        }
+    }
+    status >= 0 && result == ALLOC_CONSOLE_RESULT_NEW_CONSOLE
+}
+
+/// Whether this process has a console without a window.
+///
+/// One [`make_windowless_console_if_none`] made, inherited from a cash that made it, or
+/// one a program was started with `CREATE_NO_WINDOW`. Nobody sees it or types in it, so
+/// `/dev/tty` is no terminal there, as it was before cash made one: a `read` from it would
+/// wait for ever where it failed at once. A pseudoconsole (Windows Terminal, VS Code) has
+/// a window of its own for this, never shown, so it is a terminal.
+#[must_use]
+pub fn is_windowless() -> bool {
+    use windows_sys::Win32::System::Console::{GetConsoleCP, GetConsoleWindow};
+
+    // SAFETY: no arguments; it only reads the process's console state.
+    let has_console = unsafe { GetConsoleCP() } != 0;
+    // SAFETY: as above.
+    has_console && unsafe { GetConsoleWindow() }.is_null()
+}
+
+/// `ALLOC_CONSOLE_OPTIONS` (consoleapi.h).
+#[repr(C)]
+struct AllocConsoleOptions {
+    mode: i32,
+    use_show_window: i32,
+    show_window: u16,
+}
+
+/// `ALLOC_CONSOLE_MODE_NO_WINDOW`: a console session without a window, even for a process
+/// created `DETACHED_PROCESS`.
+const ALLOC_CONSOLE_MODE_NO_WINDOW: i32 = 2;
+/// `ALLOC_CONSOLE_RESULT_NEW_CONSOLE`.
+const ALLOC_CONSOLE_RESULT_NEW_CONSOLE: i32 = 1;
+
+type AllocConsoleWithOptionsFn =
+    unsafe extern "system" fn(*const AllocConsoleOptions, *mut i32) -> i32;
+
+/// `AllocConsoleWithOptions`, looked up at run time: Windows 11 24H2 and later have it,
+/// and linking it would keep cash from starting on any Windows before.
+fn alloc_console_with_options() -> Option<AllocConsoleWithOptionsFn> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+
+    [c"kernel32.dll", c"kernelbase.dll"]
+        .iter()
+        .find_map(|module| {
+            // SAFETY: both modules are loaded into every Windows process; the name is NUL
+            // terminated.
+            let handle = unsafe { GetModuleHandleA(module.as_ptr().cast()) };
+            if handle.is_null() {
+                return None;
+            }
+            // SAFETY: the module handle is valid and the name is NUL terminated.
+            let found =
+                unsafe { GetProcAddress(handle, c"AllocConsoleWithOptions".as_ptr().cast()) };
+            found.map(|function| {
+                // SAFETY: the export has this signature (consoleapi.h).
+                unsafe {
+                    std::mem::transmute::<
+                        unsafe extern "system" fn() -> isize,
+                        AllocConsoleWithOptionsFn,
+                    >(function)
+                }
+            })
+        })
+}
+
 /// Set the console to UTF-8 (D41).
 ///
 /// Fixes console *display* and console-attached children. It deliberately does not claim
