@@ -10,6 +10,22 @@ each command, and the rules below keep that from going wrong. Give them to the a
 Claude Code's `CLAUDE.md`, `@` followed by this file's path in a checkout of cash's
 source, `crates/cash-man/topics/agents.md`).
 
+## cash as Claude Code's Bash
+
+Claude Code on Windows can run its Bash tool in cash itself, so that only cash reads
+each command and none of the rules below apply. It takes the shell that
+`CLAUDE_CODE_GIT_BASH_PATH` names, but only a file called `bash.exe`; it passes a
+`cash.exe` over for Git Bash. Both installers make `current\agent\bash.exe`, a link to
+cash in a directory that is not on PATH; `cash --agent-bash` makes one beside any other
+`cash.exe` and prints the line for `~/.claude/settings.json`, with its own path:
+
+    "env": { "CLAUDE_CODE_GIT_BASH_PATH":
+             "C:\\Users\\me\\scoop\\apps\\cash\\current\\agent\\bash.exe" }
+
+Start Claude Code again after the change. Its commands then run as `bash.exe -c` login
+shells: `~/.bash_profile` or `~/.profile` is read, so keep anything that prints or waits
+for a key out of them, or behind `[[ $- == *i* ]]`.
+
 ## The short version
 
 Rules for an agent that runs commands in cash:

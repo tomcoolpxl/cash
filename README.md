@@ -192,7 +192,16 @@ missing tools, BusyBox applets masquerading as fuller implementations, DOS `find
 
 ## From AI agents and other shells
 
-An AI agent, or any shell that starts cash with a command line, reads that line before
+Claude Code can run its Bash tool in cash itself, so that no second shell reads the
+commands. It takes a Bash only by the file name `bash.exe`, which both installers
+provide as `current\agent\bash.exe`, a link to cash outside PATH (`cash --agent-bash`
+makes it for any other copy and prints the path). In `~/.claude/settings.json`:
+
+```json
+{ "env": { "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Users\\me\\AppData\\Local\\Programs\\cash\\current\\agent\\bash.exe" } }
+```
+
+Otherwise an AI agent, or any shell that starts cash with a command line, reads that line before
 cash does. In double quotes it puts in its own values first: from Git Bash (Claude
 Code's shell tool on Windows) or PowerShell, `cash -c "x=1; echo $x"` echoes the
 caller's `$x`, not `1`. And a `-c` line is a script, where a backslash is Bash's escape
