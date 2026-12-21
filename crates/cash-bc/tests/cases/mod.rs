@@ -31,6 +31,29 @@ fn test_bc_with_math_library(program: &str, expected_output: &str) {
     });
 }
 
+/// Write `contents` to a program file in `dir`, and return its path as an
+/// operand.
+fn program_file(dir: &crate::plib::tmp::TempDir, contents: &[u8]) -> String {
+    let path = dir.path().join("program.bc");
+    std::fs::write(&path, contents).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// Run `program` on standard input and again as a file operand, and expect
+/// the same output, no diagnostics and success from both.
+fn test_bc_stdin_and_file(program: &str, expected_output: &str) {
+    test_bc(program, expected_output);
+    let dir = crate::plib::tmp::tempdir().unwrap();
+    run_test(TestPlan {
+        cmd: String::from("bc"),
+        args: vec![program_file(&dir, program.as_bytes())],
+        stdin_data: String::new(),
+        expected_out: String::from(expected_output),
+        expected_err: String::new(),
+        expected_exit_code: 0,
+    });
+}
+
 macro_rules! test_bc {
     ($test_name:ident) => {
         test_bc(
@@ -205,6 +228,74 @@ fn test_bc_array_argument_uses_the_active_binding() {
     test_bc(
         "define g(x[]){\nreturn(x[0])\n}\ndefine f(){\nauto y[]\ny[0]=42\nreturn(g(y[]))\n}\nf()\nquit\n",
         "42\n",
+    );
+}
+
+/// POSIX: `x op= v` is `x = x op v` "except that the named-expression shall
+/// be evaluated only once". A subscript with a side effect ran twice, so
+/// the sum was read from one element and stored in the next.
+#[test]
+fn test_bc_compound_assignment_evaluates_the_target_once() {
+    test_bc("i=0\na[i++] += 5\ni\na[0]\na[1]\nquit\n", "1\n5\n0\n");
+    test_bc(
+        "define f(){\nx+=1\nreturn(0)\n}\nb[f()] += 7\nx\nb[0]\nquit\n",
+        "1\n7\n",
+    );
+    // The target's value is read before the right side runs, as in GNU bc,
+    // so a right side that changes the target does not feed into the sum.
+    test_bc("a=1\na += (a=5)\na\nquit\n", "6\n");
+    test_bc(
+        "x=1\ndefine f(){\nx=10\nreturn(1)\n}\nx += f()\nx\nquit\n",
+        "2\n",
+    );
+    // Every operator takes the same path.
+    test_bc(
+        "i=0\nc[0]=7\nc[i++] -= 2\nc[0]\ni=0\nc[i++] *= 3\nc[0]\ni=0\nc[i++] /= 5\nc[0]\ni=0\nc[i++] %= 2\nc[0]\ni=0\nc[i++] ^= 3\nc[0]\ni\nquit\n",
+        "5\n15\n3\n1\n1\n1\n",
+    );
+}
+
+/// `a[i] = v` picks its element before `v` runs, as GNU bc does and as
+/// `a[i] op= v` does, so a value that changes `i` does not move the store.
+#[test]
+fn test_bc_assignment_resolves_its_target_first() {
+    test_bc("i=0\nb[i] = (i=2)\nb[0]\nb[2]\nquit\n", "2\n0\n");
+}
+
+/// GNU bc accepts a newline between the `)` of an `if`, `while` or `for`
+/// and its body, so `{` may open on the next line. Rejecting it on standard
+/// input left the body to run on its own, unconditionally.
+#[test]
+fn test_bc_newline_before_a_body() {
+    test_bc_stdin_and_file("x = 0\nif (x == 1)\n  x = 99\nx\n", "0\n");
+    test_bc_stdin_and_file("if (1)\n  5\n", "5\n");
+    test_bc_stdin_and_file("for (i=0; i<2; i++)\n{\ni\n}\n", "0\n1\n");
+    test_bc_stdin_and_file("i = 0\nwhile (i < 2)\n{\ni += 1\ni\n}\n", "1\n2\n");
+    // One newline, as in GNU bc: a blank line ends the statement, so an
+    // abandoned `if (x)` at a terminal is reported instead of waiting.
+    let output = crate::plib::testing::run_test_base("bc", &[], b"if (1)\n\n5\n");
+    assert!(String::from_utf8_lossy(&output.stderr).contains("expected an expression"));
+    assert_eq!(output.status.code(), Some(1));
+    // The body may still follow on the same line.
+    test_bc_stdin_and_file("if (1) 5\nwhile (0) 6\n", "5\n");
+}
+
+/// GNU bc forms of a function definition: a newline before `{`, a body
+/// starting on the `{` line, and `return` without parentheses.
+#[test]
+fn test_bc_gnu_function_forms() {
+    test_bc_stdin_and_file("define f(x)\n{\nreturn (x)\n}\nf(3)\n", "3\n");
+    test_bc_stdin_and_file("define f(x) { return (x*2) }\nf(3)\n", "6\n");
+    test_bc_stdin_and_file("define f(x) { auto y; y = x; return (y) }\nf(4)\n", "4\n");
+    test_bc_stdin_and_file("define f(x) {\nreturn x\n}\nf(3)\n", "3\n");
+    test_bc_stdin_and_file("define f(x) {\nreturn x + 1\n}\nf(3)\n", "4\n");
+    // `return (x) + 1` is the expression `(x) + 1`.
+    test_bc_stdin_and_file("define f(x) {\nreturn (x) + 1\n}\nf(3)\n", "4\n");
+    test_bc_stdin_and_file("define f(x) {\nreturn\n}\nf(3)\n", "0\n");
+    test_bc_stdin_and_file("define f(x) {\nreturn ()\n}\nf(3)\n", "0\n");
+    test_bc_stdin_and_file(
+        "define f(x) { if (x) return; return (7) }\nf(0)\nf(1)\n",
+        "7\n0\n",
     );
 }
 
@@ -398,6 +489,24 @@ fn test_bc_math_library_accuracy() {
         ("scale=2\ne(10)\n", "22026.46\n"),
         ("scale=5\ne(10)\n", "22026.46579\n"),
         ("scale=5\nl(100)\n", "4.60517\n"),
+        // Large arguments to e() need guard digits proportional to log10(e^x),
+        // not just log2(x), and a() must reduce iteratively so large inputs
+        // converge quickly rather than stalling near 1.
+        (
+            "scale=20\ne(50)\n",
+            "5184705528587072464087.45332293348538482746\n",
+        ),
+        (
+            "scale=20\ne(100)\n",
+            "26881171418161354484126255515800135873611118.77374192241519160861\n",
+        ),
+        ("scale=2\ne(50)\n", "5184705528587072464087.45\n"),
+        (
+            "scale=5\ne(100)\n",
+            "26881171418161354484126255515800135873611118.77374\n",
+        ),
+        ("scale=20\na(10^15)\n", "1.57079632679489561923\n"),
+        ("scale=20\na(-10^15)\n", "-1.57079632679489561923\n"),
     ];
     for (program, expected) in cases {
         test_bc_with_math_library(&format!("{program}quit\n"), expected);
@@ -410,6 +519,17 @@ fn test_bc_pow_zero_scale() {
     test_bc("scale=5\n2.5^0\nquit\n", "1\n");
 }
 
+// Trivial bases (0, 1, -1) stay O(1) in size for arbitrarily large exponents
+// and must not trip the working-digit exponent cap.
+#[test]
+fn test_bc_pow_trivial_bases_large_exponent() {
+    test_bc(
+        "1^10000000\n0^10000000\n(-1)^10000000\n(-1)^10000001\n1^100000000000000000000\n(-1)^100000000000000000001\nscale=3\n1.00^10000000\n(-1)^-10000001\nscale(0.00^10000000)\nquit\n",
+        "1\n0\n1\n-1\n1\n-1\n1.000\n-1.000\n3\n",
+    );
+    bc_runtime_error("0^-10000000", "runtime error (line 1): division by zero");
+}
+
 // Regression: `quit` inside a `for` body within a function definition must not
 // panic. Per bc semantics quit takes effect when the definition is read, so
 // the statements after the definition are never executed (matches GNU bc).
@@ -419,6 +539,97 @@ fn test_bc_quit_in_for_in_function() {
         "1\ndefine f(x){\nfor(i=0;i<5;i++){\nif(i==3)quit\n}\n}\n2\nf(0)\n3\n",
         "1\n",
     );
+}
+
+/// POSIX: quit stops bc "at the point where the statement occurs in the
+/// input". A runtime error earlier in the same input item abandoned the item
+/// before its quit was seen, and bc read on.
+#[test]
+fn test_bc_quit_after_a_runtime_error() {
+    run_test(TestPlan {
+        cmd: String::from("bc"),
+        args: vec![],
+        stdin_data: String::from("1/0; quit\n2\n"),
+        expected_out: String::new(),
+        expected_err: String::from("bc: runtime error (line 1): division by zero\n"),
+        expected_exit_code: 1,
+    });
+}
+
+/// POSIX: `quit` stops execution at the point it is read, even inside an
+/// `if`, `for`, or `while` statement — so a `while (1)` loop containing an
+/// unexecuted `if (0) quit` must terminate immediately rather than looping
+/// forever, and statements inside the enclosing construct must not execute.
+#[test]
+fn test_bc_quit_in_nested_control_flow() {
+    test_bc("if (1) { 1; if (0) quit; 2 }\n3\n", "");
+    test_bc("for (i = 0; i < 3; i++) { i; if (0) quit }\n3\n", "");
+    test_bc("while (1) { 1; if (0) quit }\n3\n", "");
+    test_bc("{ 1; if (0) quit; 2 }\n3\n", "1\n");
+}
+
+/// POSIX NUMBER requires at least one digit, so a bare `.` is a lexical error
+/// rather than zero, while `.5`, `5.`, and `.\<newline>5` remain valid.
+#[test]
+fn test_bc_bare_dot_is_rejected() {
+    for program in [".\n", "1 + .\n"] {
+        let output = crate::plib::testing::run_test_base("bc", &[], program.as_bytes());
+        assert_eq!(output.status.code(), Some(1), "{program:?} should fail");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("illegal character '.'"),
+            "unexpected stderr for {program:?}: {:?}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+    // cash prints a fraction as GNU bc does, with no 0 before the point.
+    test_bc(".5\n5.\n.\\\n5\n", ".5\n5\n.5\n");
+}
+
+/// Duplicate parameter or auto names of the same kind (scalar or array) are
+/// rejected at definition time, while a scalar and array of the same letter
+/// belong to distinct namespaces and remain allowed.
+#[test]
+fn test_bc_duplicate_function_variables_rejected() {
+    for program in [
+        "define f(a, a) {\nreturn(a)\n}\n",
+        "define f(a[], a[]) {\nreturn(0)\n}\n",
+        "define f() {\nauto a, a\nreturn(a)\n}\n",
+        "define f() {\nauto a[], a[]\nreturn(0)\n}\n",
+        "define f(a) {\nauto a\nreturn(a)\n}\n",
+        "define f(a[]) {\nauto a[]\nreturn(0)\n}\n",
+    ] {
+        let output = crate::plib::testing::run_test_base("bc", &[], program.as_bytes());
+        assert_eq!(output.status.code(), Some(1), "{program:?} should fail");
+        assert!(
+            !output.stderr.is_empty(),
+            "{program:?} should report a diagnostic"
+        );
+    }
+    test_bc(
+        "define f(a, a[]) {\nreturn(a + a[0])\n}\nb[0] = 10\nf(5, b[])\n",
+        "15\n",
+    );
+    test_bc(
+        "define f(a) {\nauto a[]\na[0] = 10\nreturn(a + a[0])\n}\nf(5)\n",
+        "15\n",
+    );
+    test_bc(
+        "define f() {\nauto a, a[]\na = 5\na[0] = 10\nreturn(a + a[0])\n}\nf()\n",
+        "15\n",
+    );
+}
+
+/// Repeating `-l` on the command line is accepted like standard getopt flags.
+#[test]
+fn test_bc_repeated_math_library_flag() {
+    run_test(TestPlan {
+        cmd: String::from("bc"),
+        args: vec!["-l".to_string(), "-l".to_string()],
+        stdin_data: String::from("scale\nquit\n"),
+        expected_out: String::from("20\n"),
+        expected_err: String::new(),
+        expected_exit_code: 0,
+    });
 }
 
 #[test]

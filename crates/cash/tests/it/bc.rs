@@ -71,6 +71,6 @@ pub(crate) mod plib {
     }
 
     pub mod tmp {
-        pub use tempfile::Builder;
+        pub use tempfile::{Builder, TempDir, tempdir};
     }
 }

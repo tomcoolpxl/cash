@@ -291,13 +291,18 @@ impl<'a> Lexer<'a> {
 
     /// A NUMBER: hexadecimal digits and at most one radix point, with line
     /// continuations spliced out. Digits above `ibase` are rejected at run
-    /// time, not here.
-    fn lex_number(&mut self) -> Token {
+    /// time, not here. POSIX requires at least one digit, so a bare `.` is a
+    /// lexical error rather than zero.
+    fn lex_number(&mut self) -> Result<Token, LexError> {
+        let start_line = self.line;
+        let start_col = self.col;
         let mut text = String::new();
         let mut seen_point = false;
+        let mut seen_digit = false;
         loop {
             match self.peek() {
                 Some(c) if is_digit(c) => {
+                    seen_digit = true;
                     text.push(c as char);
                     self.bump();
                 }
@@ -313,7 +318,17 @@ impl<'a> Lexer<'a> {
                 _ => break,
             }
         }
-        Token::Number(text)
+        if !seen_digit {
+            return Err(LexError {
+                message: "illegal character '.'".to_string(),
+                line: start_line,
+                col: start_col,
+                // `.\` at the end of the text read so far: the digits may be on the
+                // next line, which bc reads only when it is asked for more.
+                incomplete: self.peek().is_none(),
+            });
+        }
+        Ok(Token::Number(text))
     }
 
     /// A STRING: everything up to the next quote. There are no escapes, and a
@@ -387,8 +402,8 @@ impl<'a> Lexer<'a> {
                 Token::Newline
             }
             b'"' => self.lex_string()?,
-            c if is_digit(c) => self.lex_number(),
-            b'.' => self.lex_number(),
+            c if is_digit(c) => self.lex_number()?,
+            b'.' => self.lex_number()?,
             b'a'..=b'z' => self.lex_word(),
             b'*' => self.two_or_one(b'=', Token::MulAssign, Token::Star),
             b'/' => self.two_or_one(b'=', Token::DivAssign, Token::Slash),

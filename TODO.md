@@ -29,7 +29,7 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
-tail, cp, sort and split.
+tail, cp, sort, split and bc.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -37,9 +37,6 @@ tail, cp, sort and split.
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - bc: `-l`'s `e()` and `a()` (8e2dfc29), `while (1)` with `quit` (8dd884df), `1/0;
-     quit` (50598e4e), `a[i++] += 5` (2e826dda), `b[i] = (i=2)` (f71c2024), `1^10000000`
-     (2d0013cc), `bc -l -l` (6e9f62d9), a rejected `if` running its body (22587a83).
    - awk: `x = 0 || 3` (87e3b020), `RS=""` and a last paragraph (0894c68e, 0a1831d4,
      a1704030), recursion depth (0394aa13), `(1,2) in a && 1` (57f07712), octal escapes
      (03bf47c2), `%a` (08dbd168), a huge printf width (f7cbfd89).

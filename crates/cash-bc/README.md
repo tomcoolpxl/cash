@@ -35,11 +35,11 @@ runs from `crates/cash/tests/bc.rs`.
    names — so a GNU script fails with a reason rather than only "expected a newline".
 7. **One-line functions:** a function body may start on the line of its `{`
    (`define f(x) { return (x); }`), as in GNU, BSD and BusyBox bc; POSIX requires a
-   newline there. `bc_util/parser.rs` makes that newline optional, and an `auto` list
-   may end at the `}`; upstream's parser test for the rejection became one for the
-   acceptance.
+   newline there. Upstream took the same in `22587a83`, and since 2026-12-21 the parser
+   is upstream's.
 8. **Tests:** `tests/cases/mod.rs` reaches its helpers through `crate::plib`, which
-   `crates/cash/tests/bc.rs` provides by running `bc` inside cash.
+   `crates/cash/tests/it/bc.rs` provides by running `bc` inside cash. Where cash prints
+   a fraction without its leading zero (4), the expected output says so.
 9. **Comparisons are expressions (2026-10-17, the user's choice):** upstream's change of
    0.9.1 (`5acc57e0`), taken whole: `<`, `>`, `<=`, `>=`, `==` and `!=` may stand in any
    expression, valued 1 or 0, binding looser than assignment and associating left, as
@@ -48,3 +48,11 @@ runs from `crates/cash/tests/bc.rs`.
    upstream's, its expected output GNU bc 1.07.1's. posixutils-rs' other commits to
    0.9.1 build and test on Windows or word a write to a full device, which cash's bc
    does not meet; `upstreams.toml` says reviewed to it.
+10. **Fixes of 2026-12-21 (the user's pick):** upstream's `-l` accuracy of `e()` and the
+   stall of `a()` on a large argument (`8e2dfc29`), `quit` inside a loop or `if`
+   (`8dd884df`) and after a runtime error (`50598e4e`), a compound assignment's target
+   evaluated once (`2e826dda`) and before the value (`f71c2024`), `1^10000000`
+   (`2d0013cc`), a bare `.`, repeated function variables and `-l -l` (`6e9f62d9`), and
+   GNU bc's newline before a body or `{` and `return x` (`22587a83`), with their tests.
+   Repeated options are accepted for every option, not only `-l`; a bare `.` before a
+   line continuation waits for the next line, as cash reads one line at a time.

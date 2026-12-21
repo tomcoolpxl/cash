@@ -3838,3 +3838,7 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   `cp -R -n` stopped a directory at the first file it left alone; `cp -r src/sub/..`,
   `cp -rT` and `cp -r` of a drive root put files in the wrong place; `: | sort -o out`
   left `out`; `sort -k1r` ignored the key's `r`; `split` lost a short write.
+- **posixutils-rs bc's eight fixes** (picked by the user 2026-12-21): done, with
+  upstream's tests. `-l`'s `e(100)` and `a(10^15)`, `quit` in a loop, `1/0; quit`,
+  `a[i++] += 5`, `b[i] = (i=2)`, `1^10000000`, a bare `.`, `bc -l -l`, and GNU bc's
+  newline before a body and `return x`.

@@ -63,7 +63,9 @@ use clap::Parser;
 #[command(
     name = "bc",
     version,
-    about = "bc - arbitrary-precision arithmetic language"
+    about = "bc - arbitrary-precision arithmetic language",
+    // `bc -l -l` and `bc -q -q` work, as in GNU bc (posixutils 6e9f62d9).
+    args_override_self = true
 )]
 struct Args {
     /// Define the math functions and set scale to 20.
