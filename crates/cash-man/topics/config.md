@@ -64,6 +64,8 @@ cash's own:
 - `cash --cd DIR`: start in DIR, before the startup files, as Git Bash's `--cd`.
 - `cash --link-tools [--add-to-path] [DIR]`: hard links (`ls.exe`, `sed.exe`, ...) that
   programs outside cash can run; `--unlink-tools` removes them.
+- `cash --agent-bash`: `agent\bash.exe` beside `cash.exe`, a hard link to it, for Claude
+  Code, which takes a Bash only by that name (see `help agents`). Both installers make it.
 - `--disable-color`, `--disable-bracketed-paste`, `--noenv`, `--xtrace-file FILE`.
 
 `cash doctor` and `cash help` give way to a script of that name in the current directory.

@@ -344,7 +344,7 @@ fn link_each(
 /// deletes a name of a running program while the file has others, but not its last one;
 /// that happens to links whose old `cash.exe` is gone while a program still runs one of
 /// them, and renaming still works.
-fn remove_or_set_aside(link: &Path) -> std::io::Result<bool> {
+pub(crate) fn remove_or_set_aside(link: &Path) -> std::io::Result<bool> {
     let Err(error) = std::fs::remove_file(link) else {
         return Ok(false);
     };
@@ -361,7 +361,7 @@ fn remove_or_set_aside(link: &Path) -> std::io::Result<bool> {
 }
 
 /// Delete the links earlier runs renamed aside, those no longer running.
-fn sweep_set_aside(dir: &Path) {
+pub(crate) fn sweep_set_aside(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };

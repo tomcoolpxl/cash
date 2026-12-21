@@ -8,6 +8,7 @@
 //! installs the session job object, so that every process cash ever starts is already
 //! contained. See `cash_win32::session`.
 
+mod agent_bash;
 mod doctor;
 mod explorer_menu;
 mod init_rc;
@@ -67,13 +68,15 @@ fn main() {
         return;
     }
 
-    // `cash --link-tools` and `--unlink-tools` (D65), `--terminal-profile` (D38),
+    // `cash --link-tools` and `--unlink-tools` (D65), `--agent-bash` for Claude Code,
+    // `--terminal-profile` (D38),
     // `--explorer-menu` (D85), `--associate-sh` (D87), `--init-rc` (D69), the installer's
     // `--install-finish`, `--install-remove` and `--update` (D75) and
     // `--add-to-path`/`--remove-from-path` for cash's own directory, like `cash doctor`, act
     // on the installation rather than running anything in a shell.
     let args: Vec<String> = std::env::args().collect();
     if let Some(status) = link_tools::command(&args)
+        .or_else(|| agent_bash::command(&args))
         .or_else(|| terminal_profile::command(&args))
         .or_else(|| explorer_menu::command(&args))
         .or_else(|| sh_association::command(&args))

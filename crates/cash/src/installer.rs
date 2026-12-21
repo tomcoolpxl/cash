@@ -5,9 +5,9 @@
 //! `%LOCALAPPDATA%\Programs\cash\<version>\` and runs that directory's `cash.exe
 //! --install-finish ROOT`, which does for this channel what Scoop's manifest does for
 //! Scoop's, from one implementation: points the `current` junction at the version directory,
-//! puts `current` on the user PATH, writes the Windows Terminal profile, makes or
-//! refreshes the tool links, writes a starter `~/.bashrc` once, and sweeps the version
-//! directories no process runs. A running `cash.exe` is never touched: a window that is open
+//! puts `current` on the user PATH, writes the Windows Terminal profile, makes
+//! `agent\bash.exe` for Claude Code, makes or refreshes the tool links, writes a starter
+//! `~/.bashrc` once, and sweeps the version directories no process runs. A running `cash.exe` is never touched: a window that is open
 //! keeps its version, new tabs get the new one. The uninstaller runs `--install-remove`
 //! before it deletes the files; the user's `~/.bashrc`, history and config stay. `cash
 //! --update` fetches the latest release, checks its `.sha256`, unpacks it beside the
@@ -198,6 +198,16 @@ fn finish(exe: &Path, options: &FinishOptions) -> Result<(), String> {
         "Windows Terminal profile: {}",
         shown(&written.fragment)
     ));
+
+    // Claude Code takes a Bash only by the name `bash.exe`: `current\agent\bash.exe`, in
+    // this version's directory, so the next version brings its own. Not a reason to stop.
+    match crate::agent_bash::make(exe) {
+        Ok(_) => say.line(&format!(
+            "for Claude Code: {}",
+            shown(&crate::agent_bash::stable_path(exe))
+        )),
+        Err(e) => eprintln!("cash: cannot make the bash.exe for Claude Code: {e}"),
+    }
 
     // The links are hard links to this exe, so an upgrade refreshes them whenever an
     // earlier install made them.

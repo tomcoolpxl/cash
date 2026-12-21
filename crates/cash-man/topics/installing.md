@@ -9,9 +9,10 @@ see: config keys ls which
 installs cash for your account alone: no administrator, no UAC prompt. It puts the files
 in `%LOCALAPPDATA%\Programs\cash\X.Y.Z\`, points the `current` directory beside them at that
 version, puts `current` on your PATH so `cash` is a command everywhere, adds the Windows
-Terminal profile and a Start-menu entry, and writes the starter `~/.bashrc` the first
-time. The Start-menu entry opens Windows Terminal with the cash profile (cash in a console
-window on a Windows without Terminal). Three options:
+Terminal profile and a Start-menu entry, makes `current\agent\bash.exe` for Claude Code
+(`help agents`), and writes the starter `~/.bashrc` the first time. The Start-menu entry
+opens Windows Terminal with the cash profile (cash in a console window on a Windows
+without Terminal). Three options:
 
 - **Make the tools programs on PATH**, on by default: `ls.exe`, `sed.exe`, `awk.exe` and
   the rest in `%LOCALAPPDATA%\Programs\cash\bin`, first on your user PATH, so editors,
@@ -75,12 +76,14 @@ releases page; a portable cash does not replace itself.
 ## What the Scoop install does
 
 `scoop install cash` puts `cash.exe` in place, adds a cash entry to the Start menu's
-"Scoop Apps" (Windows Terminal with the cash profile), and runs three things, each
+"Scoop Apps" (Windows Terminal with the cash profile), and runs four things, each
 quietly:
 
 - `cash --terminal-profile`: a "cash" profile in Windows Terminal, with the logo and
   command marks on. Restart Terminal if it does not show. `cash --remove-terminal-profile`
   takes it out; the uninstall does that too.
+- `cash --agent-bash`: `current\agent\bash.exe`, cash by the name Claude Code takes for
+  its Bash (`help agents`), in a directory that is not on PATH.
 - `cash --link-tools`: when you have asked for the tool links before (below), they are
   refreshed to point at the new `cash.exe`.
 - `cash --init-rc --once`: the first time only, and only when you have neither `~/.bashrc`

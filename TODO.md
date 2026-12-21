@@ -24,6 +24,45 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
   Longer notes on a thing that stays open belong in `docs/open-issues.md`.
 
 ---
+## This phase (2026-12-21, after 2.5.6)
+
+Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
+docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
+entry, VS Code's marks.
+
+1. **cash as Claude Code's Bash**: a `bash.exe` hard link to cash in an `agent`
+   directory beside it, not on `PATH`, made by both installers on every install and
+   upgrade *and* by `cash --agent-bash` on request (the user picked both). Made, with
+   the setup's finish step. Left: a live run of Claude Code with it once the user has
+   signed the `claude` CLI in again (`run-353.sh` in the session's scratch directory,
+   `cc-bash-test/`); then the settings line in `cash help agents` and the README; and
+   after the release, `& "$dir\cash.exe" --agent-bash *> $null` in the bucket's
+   `post_install` (an older cash does not know the option).
+2. **`Usage: tac-usage`** (Found along the way, below).
+3. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
+   the session's scratch directory, `upstreams/`), each with its test, then the
+   `reviewed` mark moved in `upstreams.toml`:
+   - sed: a numeric range with a branch or `D` loops forever (97d619cc), `y/o/0/ ;p`
+     refused (70960fcf), `N` adds a final newline under `-i` (f886f7cd, a8b105da),
+     `addr,~N` when the line was skipped (34acb048, 6b247ff3).
+   - coreutils: `tail -n +1 f >> f` (38a1e355d, d661a0f86), `cp -r` stopping after a
+     skipped file (e0e9b79b7), `cp -r src/sub/..` (c8912fef9), `cp -rT` (#16103), `cp`
+     of a drive root (#15700), `: | sort -o out` (22d61c385), `sort -k1r` (cba889357),
+     `split` on a full volume (ba2cd75b0).
+   - bc: `-l`'s `e()` and `a()` (8e2dfc29), `while (1)` with `quit` (8dd884df), `1/0;
+     quit` (50598e4e), `a[i++] += 5` (2e826dda), `b[i] = (i=2)` (f71c2024), `1^10000000`
+     (2d0013cc), `bc -l -l` (6e9f62d9), a rejected `if` running its body (22587a83).
+   - awk: `x = 0 || 3` (87e3b020), `RS=""` and a last paragraph (0894c68e, 0a1831d4,
+     a1704030), recursion depth (0394aa13), `(1,2) in a && 1` (57f07712), octal escapes
+     (03bf47c2), `%a` (08dbd168), a huge printf width (f7cbfd89).
+   - diffutils: `cmp -i` and the positional skip (a436a395), `cmp -l` widths, a huge
+     `--tabsize` (b02bc865), `diff -r` loops (330ab05f, c0ef1edf), `diff -e` endings.
+   - 7z: the end-header search and the quadratic kEmptyStream count (8c99eb47b).
+   - reedline: an empty prompt indicator's rows (#1338, #1236), Shift+Backspace
+     (#1264), Alt-C capitalizing a word (#1280).
+   - coreutils 0.13: uucore and the bundled `uu_*` in lockstep; `touch` follows
+     `uu_date`'s `parse_datetime`.
+
 ## The phase before (2026-11-01, done, released as 2.5.0)
 
 Picked by the user from a pick list (docs/decisions.md, "The phase after 2.4.0"), in
@@ -512,6 +551,16 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   floppy is listed only once mounted; on Windows every drive letter is, so this is a
   Windows difference. `coolfetch`'s fix (`sysinfo::disk_usages`, one thread a drive,
   half a second in all) would carry over, with such a drive shown as not answering.
+- **A bad option to `tac` prints `Usage: tac-usage`** (2026-12-21, found by the research
+  for the #28 upstreams; seen in 2.5.6): a message id where the usage line belongs, for
+  `tac`, `sort`, `tee`, `uniq`, `cat`, `head`, `shuf`, `ptx`, `pr` and `paste`. The
+  cash-uutils README says 1.10.0 and 1.11.0 had the same symptom, so it came back.
+- **Claude Code 2.1.219 and later take only a `bash.exe` as its Bash** (2026-12-21,
+  trying cash as Claude Code's Bash): `CLAUDE_CODE_GIT_BASH_PATH` naming `cash.exe` is
+  passed over ("is not a bash/sh binary") for Git Bash, so cash needs a `bash.exe` name
+  (a hard link) in a directory that is not on `PATH`. Its 2.1.353 sends each command
+  through `LC_ALL=C read -N` (fixed: `read` counted characters) and runs `pwd -PW`,
+  which cash has. Not yet run end to end: the `claude` CLI's sign-in had expired.
 
 ---
 

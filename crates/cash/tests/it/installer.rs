@@ -319,6 +319,12 @@ fn finish_points_current_puts_it_on_path_and_writes_the_profile_and_the_starter(
     );
     assert!(!json.contains("9.9.9"), "{json}");
 
+    // Claude Code's `bash.exe`, through `current`, in the version's directory.
+    assert!(cash_win32::fs::same_file(
+        &install.current().join("agent").join("bash.exe"),
+        &exe
+    ));
+
     // The starter, once; and no tool links were asked for.
     assert!(install.home.join(".bashrc").is_file());
     assert!(install.local.join("cash").join("init-rc").is_file());
@@ -335,6 +341,10 @@ fn finish_points_current_puts_it_on_path_and_writes_the_profile_and_the_starter(
     assert!(stdout.contains("current -> 9.9.9\n"), "{stdout}");
     assert!(stdout.contains("current is on the user PATH\n"), "{stdout}");
     assert!(stdout.contains("Windows Terminal profile: "), "{stdout}");
+    assert!(
+        stdout.contains(r"for Claude Code: ") && stdout.contains(r"\current\agent\bash.exe"),
+        "{stdout}"
+    );
     assert!(!stdout.contains("tool links"), "{stdout}");
     assert_eq!(path_entries(&install), [entry(&install.current())]);
 

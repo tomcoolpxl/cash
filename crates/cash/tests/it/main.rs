@@ -27,6 +27,8 @@ mod acceptance;
 // The awkward corners: spaces in paths, empty files, nesting, and the boundaries where
 // two decisions meet.
 mod acceptance_edge_cases;
+// `cash --agent-bash`: `agent\bash.exe` beside cash.exe, the name Claude Code takes.
+mod agent_bash;
 // Indexed arrays as Bash has them: negative indices, `[expr]=` in a list, namerefs.
 mod arrays;
 // D11/D22: `$!` and background job identity.
