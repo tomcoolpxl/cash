@@ -3897,3 +3897,7 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   without one, so `eval "$(dircolors)"` would have turned `ls`'s colours off; CI, which
   has no `TERM`, caught it in the dircolors page's example. A `TERM` that is set, even
   empty, is kept; `help vars` says so.
+- **Scoop makes `agent\bash.exe` too** (2026-12-21, after 2.6.0 reached the bucket):
+  its `post_install` runs `cash --agent-bash`, as the setup's finish step does, so
+  `current\agent\bash.exe` is there for Claude Code after `scoop install` or
+  `scoop update`. Synced to the bucket with `scripts/sync-bucket.py`.

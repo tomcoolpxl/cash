@@ -29,6 +29,7 @@
         "& $cash --terminal-profile *> $null",
         "if (Test-Path \"$persist_dir\\bin\\.cash-links\") { & $cash --link-tools *> $null }",
         "& $cash --init-rc --once *> $null",
+        "& $cash --agent-bash *> $null",
         "$lnk = \"$([Environment]::GetFolderPath('StartMenu'))\\Programs\\Scoop Apps\\cash.lnk\"",
         "$wt = \"$env:LOCALAPPDATA\\Microsoft\\WindowsApps\\wt.exe\"",
         "New-Item -ItemType Directory -Force (Split-Path $lnk) | Out-Null",

@@ -31,9 +31,7 @@ docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
 tail, cp, sort, split, bc, awk, diffutils, 7z, reedline and coreutils 0.13.
 
-1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
-   --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
-   the option), so that Scoop's install makes it as the setup's does.
+1. **cash as Claude Code's Bash**: done, with Scoop's `post_install` (docs/DONE.md).
 2. **The #28 upstreams**: done, all of them (docs/DONE.md).
 
 ## The phase before (2026-11-01, done, released as 2.5.0)
