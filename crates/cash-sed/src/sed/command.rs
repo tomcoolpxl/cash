@@ -592,6 +592,9 @@ pub enum NextLine {
         prepend: Vec<u8>,
         /// Whether its lines ended in CRLF (`IOChunk::has_crlf_lines`)
         crlf: bool,
+        /// Whether it ended in a newline: an `N` on the last line prints it so, and a
+        /// last line without one stays without (uutils sed f886f7cd)
+        has_newline: bool,
     },
 }
 

@@ -197,9 +197,17 @@ fn applies(
                     }
                 }
                 Address::StepEnd(step) => {
-                    // Inclusive end on multiple of step
-                    if linenum.is_multiple_of(*step) {
+                    // Inclusive end on the first multiple of step after the start; a line
+                    // past it, when the command was skipped there, closes the range too,
+                    // as in GNU sed (uutils sed 34acb048, 6b247ff3).
+                    let target = if *step == 0 {
+                        start
+                    } else {
+                        (start / step + 1) * step
+                    };
+                    if linenum >= target {
                         command.start_line = None;
+                        context.last_address = true;
                     }
                     latched = Some(true);
                 }
@@ -225,12 +233,21 @@ fn applies(
                 Address::Line(n) if linenum > *n => {
                     !command.range_started && !matches!(addr2, Address::Line(m) if *m < linenum)
                 }
+                // On its own line: a backward branch or `D` evaluates the command on the
+                // line again, and a range a line number starts is entered once, or
+                // `:y;2,+0by` never ends (uutils sed 97d619cc).
+                Address::Line(n) if linenum == *n => !command.range_started,
                 _ => match_address(addr1, reader, pattern, context)?,
             };
             if starts {
                 command.range_started = true;
                 match addr2 {
                     Address::Line(n) if linenum >= *n => {
+                        context.last_address = true;
+                    }
+                    // A `$` end on the last line closes the range where it starts, so
+                    // that line cannot start it again.
+                    Address::Last if match_address(addr2, reader, pattern, context)? => {
                         context.last_address = true;
                     }
                     // `addr1,+0` and `addr1,~0` are the first line alone, as in GNU sed;
@@ -878,7 +895,7 @@ fn process_file(
         let mut current: Option<Rc<RefCell<Command>>> =
             if let Some(action) = context.input_action.take() {
                 // Continue processing the `n` or `N` command, after the line it read.
-                if let NextLine::Append { prepend, crlf } = action.next_line {
+                if let NextLine::Append { prepend, crlf, .. } = action.next_line {
                     // What the cycle queued (`a`, `r`, `R`) goes out now that `N` has its
                     // line, as in GNU sed; it went out before `N` looked, so at the end of
                     // the input it came before the pattern space `N` prints there.
@@ -1056,6 +1073,7 @@ fn process_file(
                         next_line: NextLine::Append {
                             prepend: pattern.as_bytes().to_vec(),
                             crlf: pattern.has_crlf_lines(),
+                            has_newline: pattern.is_newline_terminated(),
                         },
                     });
                     continue 'lines;
@@ -1242,11 +1260,17 @@ fn process_file(
     // Handle any N command remains; an `n` has printed its pattern space already.
     if context.separate
         && let Some(action) = context.input_action.take()
-        && let NextLine::Append { prepend, crlf } = action.next_line
+        && let NextLine::Append {
+            prepend,
+            crlf,
+            has_newline,
+        } = action.next_line
     {
         if !context.quiet {
             let mut pending = prepend;
-            pending.push(b'\n');
+            if has_newline {
+                pending.push(b'\n');
+            }
             output.write_bytes_with(&pending, crlf)?;
         }
         flush_appends(output, context)?;
@@ -1436,12 +1460,18 @@ pub fn process_all_files(
     // lines, not on the last file with lines alone.
     if !context.separate
         && let Some(action) = context.input_action.take()
-        && let NextLine::Append { prepend, crlf } = action.next_line
+        && let NextLine::Append {
+            prepend,
+            crlf,
+            has_newline,
+        } = action.next_line
     {
         let output = &mut in_place.output;
         if !context.quiet {
             let mut pending = prepend;
-            pending.push(b'\n');
+            if has_newline {
+                pending.push(b'\n');
+            }
             output.write_bytes_with(&pending, crlf)?;
         }
         flush_appends(output, context)?;

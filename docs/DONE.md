@@ -3827,3 +3827,8 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   cash made its own (`crates/cash-uutils`) go through `clap_errors` now, which leaves
   that error to clap and the tool's command. `split --help` was all ids too: its
   command still took uucore's `translate!`. A test runs all 20 tools with a bad option.
+- **sed: four of uutils sed's newer fixes** (picked by the user 2026-12-21, from the #28
+  research): done, up to c5a57859, each case checked against GNU sed 4.10: a numeric
+  range a backward branch or `D` restarted (`:y;2,+0by` looped forever), `addr,~N` past
+  a skipped end, blanks after `y`, and `N` adding a final newline a last line lacked,
+  under `sed -i` too. What still differs is under "Found along the way".

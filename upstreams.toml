@@ -69,7 +69,11 @@ revision = "c46dd6dab61a6a571bf08cb6b333e4fe1f3636c3"
 # 2026-10-17: its fixes ported by their tests, against GNU sed; what was not taken is in
 # research/uutils-sed-evaluation.md. 2026-10-30, to 42bffb9d: every case already as GNU
 # has it (the same file says which); the literal matcher's Arc needle (3b464d11) taken.
-reviewed = "42bffb9d3018a586a889c790bea4be58e249586a"
+# 2026-12-21, to c5a57859: picked by the user, a numeric range a branch restarted
+# (97d619cc), `addr,~N` past a skipped end (34acb048, 6b247ff3), blanks after `y`
+# (70960fcf), `N` and a missing final newline (f886f7cd, a8b105da); the others' cases that
+# still differ from GNU sed are in TODO.md.
+reviewed = "c5a578597b03f128d0dc804b2e3961fb61935172"
 
 [[upstream]]
 crate = "crates/cash-awk"

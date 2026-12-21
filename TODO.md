@@ -28,7 +28,7 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
-entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`.
+entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -36,9 +36,6 @@ entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`.
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - sed: a numeric range with a branch or `D` loops forever (97d619cc), `y/o/0/ ;p`
-     refused (70960fcf), `N` adds a final newline under `-i` (f886f7cd, a8b105da),
-     `addr,~N` when the line was skipped (34acb048, 6b247ff3).
    - coreutils: `tail -n +1 f >> f` (38a1e355d, d661a0f86), `cp -r` stopping after a
      skipped file (e0e9b79b7), `cp -r src/sub/..` (c8912fef9), `cp -rT` (#16103), `cp`
      of a drive root (#15700), `: | sort -o out` (22d61c385), `sort -k1r` (cba889357),
@@ -545,6 +542,15 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   floppy is listed only once mounted; on Windows every drive letter is, so this is a
   Windows difference. `coolfetch`'s fix (`sysinfo::disk_usages`, one thread a drive,
   half a second in all) would carry over, with such a drive shown as not answering.
+- **sed: upstream's newer cases that still differ from GNU sed** (2026-12-21, from the
+  #28 research, rerun after the four picked fixes; the cases and both outputs are in the
+  session's scratch directory, `upstreams/sed/result-after.txt`): 38 cases from 14
+  uutils sed commits. The one with wrong results: `-E 's/b+?/X/'` replaces lazily, where
+  GNU's ERE reads `+?` as two greedy quantifiers (dfb0564c, cab1c6ef, 12 cases). The
+  rest are mistakes GNU refuses and cash runs (`s/[:alpha:]/X/`, 0be62b4e; `//Ip`,
+  16965a7f), `--posix` strictness (4d438d13, 53d3df05, 6135bebc, ce791636, e95445c1),
+  odd escapes (`\c\\` 606a5848, `\c` at a line end adf2b010, `\d513` dfe6d21e, a digit
+  as the `s` delimiter 5b8b9246) and line numbers past 2^64 (3376f227).
 ---
 
 ## Decided, written down so it is not decided twice

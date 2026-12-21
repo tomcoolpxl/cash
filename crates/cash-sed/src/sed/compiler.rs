@@ -1400,6 +1400,8 @@ fn compile_trans_command(
     cmd.data = CommandData::Transliteration(transliteration);
 
     line.advance(); // move past last delimiter
+    // Blanks before `;`, `}` or a comment, as GNU sed allows (uutils sed 70960fcf).
+    line.eat_spaces();
     parse_command_ending(lines, line)?;
     Ok(CommandHandling::Continue)
 }

@@ -5166,3 +5166,103 @@ fn test_read_one_line_without_newline_is_copied_unchanged() -> std::io::Result<(
         .stdout_is("a\nxb\n");
     Ok(())
 }
+
+/// A range whose numeric start and end are the same line is selected once, even when a
+/// backward branch runs the command on that line again (uutils sed 97d619cc); each
+/// output is GNU sed's.
+#[test]
+fn test_numeric_range_not_restarted_by_branch() {
+    for script in [
+        ":a;2,+0{s/x/y/;ta}",
+        ":a;2,2{s/x/y/;ta}",
+        ":a;2,0{s/x/y/;ta}",
+        ":a;2,~0{s/x/y/;ta}",
+        ":a;2,1{s/x/y/;ta}",
+        ":a;2,${s/x/y/;ta}",
+    ] {
+        new_ucmd!()
+            .arg(script)
+            .pipe_in("a\nxxx\n")
+            .succeeds()
+            .stdout_is("a\nyxx\n");
+    }
+    // Closed on line 2 by the regex, the range does not start there again.
+    new_ucmd!()
+        .arg(":a;2,/x/{s/x/y/;ta}")
+        .pipe_in("a\nxxx\nxx\n")
+        .succeeds()
+        .stdout_is("a\nyyx\nxx\n");
+    // It looped forever.
+    new_ucmd!()
+        .arg(":y;2,+0by")
+        .pipe_in("1\n2\n3\n")
+        .timeout(std::time::Duration::from_secs(5))
+        .succeeds()
+        .stdout_is("1\n2\n3\n");
+    new_ucmd!()
+        .arg("2,+0{N;D}")
+        .pipe_in("a\nb\nc\nd\n")
+        .succeeds()
+        .stdout_is("a\nc\nd\n");
+}
+
+/// `addr,~N` ends on the first multiple of N after its start, also when that line was
+/// skipped (uutils sed 34acb048).
+#[test]
+fn test_step_end_range_with_skipped_end() {
+    for (script, expected) in [
+        ("3d;2,~3p", "2\n4\n"),
+        ("3,4d;2,~3p", "2\n5\n"),
+        ("3,~3p", "3\n4\n5\n6\n"),
+    ] {
+        new_ucmd!()
+            .args(&["-n", script])
+            .pipe_in("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n")
+            .succeeds()
+            .stdout_is(expected);
+    }
+}
+
+/// Blanks may come between `y` and a `;`, `}` or comment after it, as in GNU sed
+/// (uutils sed 70960fcf).
+#[test]
+fn test_trans_followed_by_blanks() {
+    for (script, expected) in [
+        ("y/o/0/ ;p", "hell0\nhell0\n"),
+        ("{y/o/0/ }", "hell0\n"),
+        ("y/o/0/ # note", "hell0\n"),
+    ] {
+        new_ucmd!()
+            .arg(script)
+            .pipe_in("hello\n")
+            .succeeds()
+            .stdout_is(expected);
+    }
+}
+
+/// `N` on the last line prints the pattern space without a newline the line did not
+/// have, also in a file edited in place (uutils sed f886f7cd).
+#[test]
+fn test_n_on_last_line_keeps_missing_newline() -> std::io::Result<()> {
+    for script in ["N", "N;P;D", "$!N"] {
+        new_ucmd!()
+            .arg(script)
+            .pipe_in("a\nb\nc")
+            .succeeds()
+            .stdout_is("a\nb\nc");
+    }
+    new_ucmd!()
+        .arg("N")
+        .pipe_in("a\nb\nc\n")
+        .succeeds()
+        .stdout_is("a\nb\nc\n");
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("input");
+    std::fs::write(&path, "a\nb\nc")?;
+    new_ucmd!()
+        .args(&["-i", "N", path.to_str().unwrap()])
+        .succeeds();
+    assert_eq!(std::fs::read_to_string(&path)?, "a\nb\nc");
+    Ok(())
+}
