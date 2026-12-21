@@ -4,7 +4,7 @@
 //! puts the font it started with back at the next prompt.
 //!
 //! A console with no window draws with no font and ignores a font set on it, so cash is
-//! started in a new console, minimized, which this test then attaches to
+//! started in a new console, its window hidden, which this test then attaches to
 //! ([`crate::console_window`]); the raster font is set from here, as PowerShell does, and
 //! a program is run through cash by typing into the console, since the font is only put
 //! back after a program ran.

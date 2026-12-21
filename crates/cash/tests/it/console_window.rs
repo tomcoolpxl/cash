@@ -1,4 +1,4 @@
-//! A cash of its own in a new, minimized console window, which a test attaches to and
+//! A cash of its own in a new console with a hidden window, which a test attaches to and
 //! types into: for what shows only at a console with a window, the font it draws with
 //! and the keys its queue holds. The test runner starts each test in a process of its
 //! own, so letting go of the runner's console harms no other test.
@@ -22,7 +22,7 @@ use windows_sys::Win32::System::Threading::{
     STARTF_USESHOWWINDOW, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{MapVirtualKeyW, VkKeyScanW};
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_MINIMIZE;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 use crate::common::{CASH, with_isolated_environment};
 
@@ -88,7 +88,7 @@ pub fn type_line(text: &str) {
     type_keys(&format!("{text}\r"));
 }
 
-/// Starts cash with `arguments` in a new, minimized console window, gives it `settle` to
+/// Starts cash with `arguments` in a new console with a hidden window, gives it `settle` to
 /// start, and attaches this process to that console. Returns the process.
 pub fn start_cash_in_its_own_console(arguments: &str, settle: Duration) -> PROCESS_INFORMATION {
     // The test's environment as `cash_command()` gives it, and no first-start offer: that
@@ -107,8 +107,11 @@ pub fn start_cash_in_its_own_console(arguments: &str, settle: Duration) -> PROCE
     // SAFETY: plain records of integers, filled in below.
     let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
     startup.cb = u32::try_from(std::mem::size_of::<STARTUPINFOW>()).unwrap();
+    // Hidden: the console has its window, which the tests need, but nobody sees it. A
+    // minimized one still came up on the taskbar and went again, for every such test.
+    // conhost hands no hidden console to Windows Terminal either.
     startup.dwFlags = STARTF_USESHOWWINDOW;
-    startup.wShowWindow = u16::try_from(SW_MINIMIZE).unwrap();
+    startup.wShowWindow = u16::try_from(SW_HIDE).unwrap();
     // SAFETY: as above.
     let mut process: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: a NUL-terminated, writable command line, a doubly NUL-terminated UTF-16

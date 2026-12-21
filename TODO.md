@@ -459,10 +459,9 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   come and go while the `it` tests and cash-win32's ran, each test alone, under a
   watcher of new visible windows (the bisect of that day): about 50 windows from the
   install hint, installer and `cdh` tests among others. Run again the same way, alone
-  and whole, twice, every test opened none, and so did 90 idle seconds. Not found: what
-  made them, a test or something else on the machine at that time. The watcher
-  (EnumWindows every 10 ms) now also names the processes started in the 3 s before each
-  window; the next sighting should say whose it is.
+  and whole, twice, those tests opened none, and so did 90 idle seconds. Not found:
+  what made those. (The whole suite's windows, from the console and `kill` tests, were
+  found and fixed the same day: docs/DONE.md.)
 - **The bash3boilerplate corpus case fails locally, not in CI** (2026-12-21, 2.6.0 the
   same): its templater runs `sed -e "s#\${VAR}#${!VAR}#g"` for every exported variable,
   and here five end in a backslash (`AMDRMSDKPATH`, `SBT_HOME`, `VBOX_MSI_INSTALL_PATH`,

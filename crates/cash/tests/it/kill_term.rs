@@ -82,7 +82,7 @@ fn pkill_and_killall_default_to_a_term_that_spares_the_shell() {
     );
 }
 
-/// A PowerShell window: it exits 7 when closed, or refuses to close at all.
+/// A PowerShell window, never seen: it exits 7 when closed, or refuses to close at all.
 struct Form {
     child: Child,
     ready: PathBuf,
@@ -102,9 +102,16 @@ impl Form {
         } else {
             "$form.Add_FormClosed({ [Environment]::Exit(7) })"
         };
+        // A main window as `kill` finds one, visible and owned by none, that nobody sees:
+        // transparent, off the screen, and a tool window, which has no taskbar button.
+        // (`ShowInTaskbar = $false` would give it an owner, and `kill` asks no owned
+        // window to close.) A shown form flashed up on the user's screen for every run.
         let script = format!(
             "Add-Type -AssemblyName System.Windows.Forms; \
              $form = New-Object System.Windows.Forms.Form; {closing}; \
+             $form.FormBorderStyle = 'FixedToolWindow'; $form.Opacity = 0; \
+             $form.StartPosition = 'Manual'; \
+             $form.Location = New-Object System.Drawing.Point(-32000, -32000); \
              $form.Add_Shown({{ Set-Content -LiteralPath '{}' -Value ready }}); \
              [System.Windows.Forms.Application]::Run($form)",
             ready.display()

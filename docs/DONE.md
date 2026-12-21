@@ -3939,3 +3939,9 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   of cash's; a read from stdin ends at once, as before. A conhost lives as long as the
   detached program. Others met the same with `DETACHED_PROCESS` (the GitHub CLI, CPython
   issue 85785).
+- **The tests open no windows the user sees** (2026-12-21, the user saw them flash
+  during test runs): the whole suite under a watcher of new visible windows showed the
+  console tests' cash in a minimized console window, on the taskbar for each run, and
+  `kill_term`'s PowerShell form, shown. The console's window is now hidden (it still
+  has one, which the font and key tests need), and the form is a transparent tool window
+  off the screen, still a main window as `kill` finds one.
