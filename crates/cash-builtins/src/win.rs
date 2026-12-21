@@ -272,7 +272,8 @@ impl builtins::Command for DetachCommand {
         };
 
         // Started in the shell's working directory, with its exported environment (D5),
-        // out of the session job, with no console and holding no handle of cash's.
+        // out of the session job, with a console of its own without a window, and holding
+        // no handle of cash's.
         let command_line = quoted_arguments(&words);
         let mut env = cash_core::commands::exported_environment(context.shell);
         // What runs in a cash this starts says so: in a linked tool's process cash's exe

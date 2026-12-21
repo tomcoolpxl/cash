@@ -24,7 +24,9 @@ An editor, and a server whose output goes to a file:
 ## How it works
 
 `detach COMMAND` starts a command that outlives the shell: outside cash's job object,
-with no console, and not waited for. It prints the new process's id and returns.
+with a console of its own that has no window, and not waited for. It prints the new
+process's id and returns. The programs the command starts share that console, so none
+of them opens a window.
 
 ## Options
 
@@ -37,7 +39,8 @@ Exit status: 0 when the command started; 127 when it is not found.
 Everything else cash starts lives in its job object and ends when cash does; `&`,
 `disown` and `nohup` do not change that. `detach` is the one way out. The command runs
 in the shell's directory with its exported variables, and is found as the shell would find
-it. It gets none of the shell's streams, so its output is lost; a redirection on the
+it. It gets none of the shell's streams: its input is empty and its output is lost; a
+redirection on the
 `detach` line applies to `detach`'s own message. To keep the output, detach a cash that
 redirects it, as in the second example.
 

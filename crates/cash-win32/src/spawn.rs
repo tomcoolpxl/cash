@@ -44,7 +44,6 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use windows_sys::Win32::Foundation::{DUPLICATE_SAME_ACCESS, DuplicateHandle, FALSE, HANDLE, TRUE};
 use windows_sys::Win32::System::Threading::{
     CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetCurrentProcess, PROCESS_INFORMATION,
-    STARTUPINFOW,
 };
 
 use crate::wide::to_wide_nul;
@@ -328,50 +327,114 @@ pub fn in_any_job() -> bool {
 /// permitted, *any* child can request it, so this escape hatch weakens D6's guarantee
 /// slightly for everything.
 ///
-/// `DETACHED_PROCESS` additionally gives the child no console, so it does not die with
-/// the terminal and does not scribble on cash's output. And it inherits no handle at all,
-/// which the standard library cannot promise: a child it starts inherits every
-/// inheritable handle of cash's, among them a pipe cash's own output goes to, which then
-/// stays open for as long as the detached program runs.
+/// `CREATE_NO_WINDOW` gives the child a console of its own without a window: it does not
+/// die with the terminal, does not scribble on cash's output, and the console programs it
+/// starts share that console, so none of them opens a window. (`DETACHED_PROCESS`, no
+/// console at all, gave each of those a visible window of its own, up and away again.)
+/// Its standard handles are all `NUL`, so a read from stdin ends at once rather than
+/// waiting on a console nobody can type in. And it inherits no other handle, which the
+/// standard library cannot promise: a child it starts inherits every inheritable handle
+/// of cash's, among them a pipe cash's own output goes to, which then stays open for as
+/// long as the detached program runs. The handle list names `NUL` alone.
 pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) -> io::Result<u32> {
-    use windows_sys::Win32::System::Threading::{CREATE_BREAKAWAY_FROM_JOB, DETACHED_PROCESS};
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    use windows_sys::Win32::System::Threading::{
+        CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, DeleteProcThreadAttributeList,
+        EXTENDED_STARTUPINFO_PRESENT, InitializeProcThreadAttributeList,
+        PROC_THREAD_ATTRIBUTE_HANDLE_LIST, STARTF_USESTDHANDLES, STARTUPINFOEXW,
+        UpdateProcThreadAttribute,
+    };
 
     let mut command = to_wide_nul(command_line);
     let cwd = to_wide_nul(crate::path::process_directory(cwd)?);
     let environment = crate::env::environment_block(env);
 
-    // SAFETY: `STARTUPINFOW` is plain old data — integers, pointers and a handle triple —
-    // for which all-zero is the documented "use the defaults" value. `cb` is set below,
-    // which is the only field the API requires.
-    let mut startup: STARTUPINFOW = unsafe { std::mem::zeroed() };
-    // The structure is a fixed ~104 bytes and `cb` is a `u32` by ABI, so the saturating
+    // `NUL`, read and written, inheritable: the one handle the child gets.
+    let null = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("NUL")?;
+    let null_handle = null.as_raw_handle() as HANDLE;
+    // SAFETY: `null_handle` is an open handle of this process, owned by `null`.
+    if unsafe { SetHandleInformation(null_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let inherited = [null_handle];
+
+    // A thread attribute list with one attribute, the handle list.
+    let mut list_size: usize = 0;
+    // SAFETY: a null list asks for the size one attribute needs; the call fails by design.
+    unsafe { InitializeProcThreadAttributeList(std::ptr::null_mut(), 1, 0, &raw mut list_size) };
+    let mut list_storage = vec![0u8; list_size];
+    let list = list_storage.as_mut_ptr().cast();
+    // SAFETY: `list` points at `list_size` bytes, as the call above asked.
+    if unsafe { InitializeProcThreadAttributeList(list, 1, 0, &raw mut list_size) } == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: `inherited` outlives the list, which is used only in the call below.
+    let updated = unsafe {
+        UpdateProcThreadAttribute(
+            list,
+            0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+            inherited.as_ptr().cast(),
+            size_of_val(&inherited),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        )
+    };
+    if updated == 0 {
+        // Read before the clean-up, which may set the last error itself.
+        let error = io::Error::last_os_error();
+        // SAFETY: the list was initialized above.
+        unsafe { DeleteProcThreadAttributeList(list) };
+        return Err(error);
+    }
+
+    // SAFETY: `STARTUPINFOEXW` is plain old data for which all-zero is the documented
+    // "use the defaults" value; `cb`, the flags, the handles and the list are set below.
+    let mut startup: STARTUPINFOEXW = unsafe { std::mem::zeroed() };
+    // The structure is a fixed size and `cb` is a `u32` by ABI, so the saturating
     // fallback is unreachable; it keeps this a function that returns rather than panics.
-    startup.cb = u32::try_from(size_of::<STARTUPINFOW>()).unwrap_or(u32::MAX);
+    startup.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(u32::MAX);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = null_handle;
+    startup.StartupInfo.hStdOutput = null_handle;
+    startup.StartupInfo.hStdError = null_handle;
+    startup.lpAttributeList = list;
 
     // SAFETY: `PROCESS_INFORMATION` is four integers-or-handles that CreateProcessW fills
     // in; all-zero is a valid starting state.
     let mut info: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
 
     // SAFETY: command is a live, writable UTF-16 buffer; the directory and the environment
-    // block are NUL-terminated (the block doubly) and outlive the call; every other
-    // pointer is null or points at a correctly-sized local that outlives the call.
+    // block are NUL-terminated (the block doubly) and outlive the call; the startup
+    // information and its list are live and filled in; every other pointer is null or
+    // points at a correctly-sized local that outlives the call.
     let created = unsafe {
         CreateProcessW(
             std::ptr::null(),
             command.as_mut_ptr(),
             std::ptr::null(),
             std::ptr::null(),
-            FALSE, // do not inherit handles: a detached process should hold none of ours
-            CREATE_BREAKAWAY_FROM_JOB | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT,
+            TRUE, // only what the handle list names: `NUL`
+            CREATE_BREAKAWAY_FROM_JOB
+                | CREATE_NO_WINDOW
+                | CREATE_UNICODE_ENVIRONMENT
+                | EXTENDED_STARTUPINFO_PRESENT,
             environment.as_ptr().cast(),
             cwd.as_ptr(),
-            &raw const startup,
+            &raw const startup.StartupInfo,
             &raw mut info,
         )
     };
-
-    if created == 0 {
-        return Err(io::Error::last_os_error());
+    // Read before the clean-up below, which may set the last error itself.
+    let create_error = (created == 0).then(io::Error::last_os_error);
+    // SAFETY: the list was initialized above and the call that used it has returned.
+    unsafe { DeleteProcThreadAttributeList(list) };
+    drop(null);
+    if let Some(error) = create_error {
+        return Err(error);
     }
 
     // cash neither waits for the program nor ends it, so it keeps no handle to it: both

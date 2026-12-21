@@ -3930,3 +3930,12 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   Found on the way: `timeout 5 C:/Windows/System32/cmd.exe /c …` failed with "The
   system cannot find the path specified", as cmd reads a `/` in its own path as a
   switch; `env` and `timeout` now name cmd in Windows' spelling, as the shell does.
+- **`detach`'s programs open no windows** (2026-12-21, the user's pick, found looking
+  for edge cases of the console fix): `detach` started its command with no console
+  (`DETACHED_PROCESS`), so every console program that one ran got a window of its own;
+  a detached cmd running git twice opened two. It now starts it `CREATE_NO_WINDOW`, a
+  console of its own without a window that those share (measured: none), with `NUL` for
+  its three standard handles, passed in a handle list so it still inherits nothing else
+  of cash's; a read from stdin ends at once, as before. A conhost lives as long as the
+  detached program. Others met the same with `DETACHED_PROCESS` (the GitHub CLI, CPython
+  issue 85785).

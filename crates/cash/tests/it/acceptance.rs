@@ -27,7 +27,8 @@ use std::path::Path;
 use std::process::Stdio;
 
 use crate::common::{
-    CASH, Output, Scratch, cash_command, output_of, run as cash, unix_spelling, windows_directory,
+    CASH, Output, Scratch, cash_command, output_of, run as cash, run_in, unix_spelling,
+    windows_directory,
 };
 use crate::process_identity::OwnPing;
 
@@ -924,6 +925,46 @@ fn started_with_no_console_cash_makes_one_without_a_window_its_programs_share() 
         out.stderr.contains("/dev/tty: No such device or address"),
         "{}",
         out.stderr
+    );
+}
+
+#[test]
+fn a_detached_program_has_a_console_without_a_window_and_nul_for_stdin() {
+    // `detach` started its program with no console at all (`DETACHED_PROCESS`), so every
+    // console program that one ran got a window of its own, which flashed up and away.
+    // It now has a console of its own without a window, which its programs share: a
+    // conhost beside it. Its stdin is `NUL`, so a read ends at once, as it did.
+    let scratch = Scratch::new("detach-console");
+    // Builtins alone, so the detached cash starts no program and makes no console itself:
+    // a conhost beside it is the one it was started with.
+    let out = run_in(
+        scratch.path(),
+        r#"detach "$0" -c 'read -r x; echo "read $?" > read.txt; while ((SECONDS < 3)); do :; done'"#,
+    );
+    let pid: u32 = out
+        .stdout
+        .trim()
+        .strip_prefix("[detached] pid ")
+        .and_then(|pid| pid.parse().ok())
+        .unwrap_or_else(|| panic!("{}{}", out.stdout, out.stderr));
+    let started = std::time::Instant::now();
+    let read = loop {
+        if let Ok(text) = std::fs::read_to_string(scratch.join("read.txt"))
+            && !text.is_empty()
+        {
+            break text;
+        }
+        assert!(started.elapsed().as_secs() < 20, "nothing read");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    let tree = cash_win32::process::descendants(pid);
+    // It runs on for a few seconds more; it is ended here rather than left to end itself.
+    let _ = cash_win32::process::terminate(pid, 1);
+    assert_eq!(read.trim(), "read 1");
+    assert!(
+        tree.iter()
+            .any(|p| p.parent_pid == pid && p.name.eq_ignore_ascii_case("conhost.exe")),
+        "{tree:?}"
     );
 }
 
