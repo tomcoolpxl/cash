@@ -8,7 +8,6 @@
 //
 
 use std::cell::UnsafeCell;
-use std::marker::PhantomData;
 use std::rc::Rc;
 
 use super::array::{Array, Key, KeyIterator};
@@ -322,12 +321,57 @@ pub(crate) struct CallFrame<'i> {
     pub(crate) instructions: &'i [OpCode],
 }
 
+/// The memory of the operand stack: room for `capacity` values, of which
+/// only those ever pushed are initialized.  The room is allocated but not
+/// written, so the pages of a deep stack a program never reaches cost
+/// nothing, and a program may recurse deeply without every run paying to
+/// initialize the whole stack (posixutils 0394aa13; the stack held 2048
+/// values, so about a thousand calls deep overflowed it).
+pub(crate) struct StackMemory {
+    /// The allocation. Its length stays 0: the values in it are the ones before
+    /// `initialized_end`, dropped by `drop`; the `Vec` frees the memory.
+    _room: Vec<StackValue>,
+    base: *mut StackValue,
+    capacity: usize,
+    /// One past the last value ever pushed; everything before it is
+    /// initialized.
+    initialized_end: *mut StackValue,
+}
+
+impl StackMemory {
+    pub(crate) fn new(capacity: usize) -> Self {
+        let mut room = Vec::with_capacity(capacity);
+        let base = room.as_mut_ptr();
+        Self {
+            _room: room,
+            base,
+            capacity,
+            initialized_end: base,
+        }
+    }
+}
+
+impl Drop for StackMemory {
+    fn drop(&mut self) {
+        // SAFETY: `initialized_end` is in [`base`, `base + capacity`], in the one
+        // allocation of `_room`.
+        let initialized = unsafe { self.initialized_end.offset_from(self.base) };
+        let initialized = usize::try_from(initialized).unwrap_or_default();
+        let values = std::ptr::slice_from_raw_parts_mut(self.base, initialized);
+        // SAFETY: the values in [`base`, `initialized_end`) were written by `push` and
+        // are initialized; `_room`'s length is 0, so they are dropped here only.
+        unsafe { std::ptr::drop_in_place(values) };
+    }
+}
+
 /// # Invariants
 /// - `sp` and `bp` are pointers into the same
 ///   contiguously allocated chunk of memory
 /// - `stack_end` is one past the last valid pointer
 ///   of the allocated memory starting at `bp`
 /// - values in the range [`bp`, `sp`) can be accessed safely
+/// - values before `*initialized_end` are initialized; `sp` never passes
+///   it, as values are pushed one at a time
 pub(crate) struct Stack<'i, 's> {
     pub(crate) current_function_name: Rc<str>,
     pub(crate) current_function_file: Rc<str>,
@@ -350,8 +394,8 @@ pub(crate) struct Stack<'i, 's> {
     pub(crate) sp: *mut StackValue,
     pub(crate) bp: *mut StackValue,
     pub(crate) stack_end: *mut StackValue,
+    pub(crate) initialized_end: &'s mut *mut StackValue,
     pub(crate) call_frames: Vec<CallFrame<'i>>,
-    pub(crate) _stack_lifetime: PhantomData<&'s ()>,
 }
 
 /// The error of an array read as a scalar, and of a scalar used as an array, before the
@@ -402,9 +446,18 @@ impl<'i, 's> Stack<'i, 's> {
         if self.sp == self.stack_end {
             Err("stack overflow".to_string())
         } else {
-            // SAFETY: `sp` is below `stack_end`, so it is a slot of the stack's slice, which
-            // is initialized; the value it held is dropped.
-            unsafe { *self.sp = value };
+            if self.sp < *self.initialized_end {
+                // SAFETY: `sp` is below `stack_end` and below `initialized_end`, so it is
+                // an initialized slot of the stack's memory; the value it held is dropped.
+                unsafe { *self.sp = value };
+            } else {
+                // SAFETY: `sp` is below `stack_end`, a slot of the stack's memory that was
+                // never written (`sp` reaches `initialized_end` one push at a time), so
+                // there is nothing in it to drop.
+                unsafe { std::ptr::write(self.sp, value) };
+                // SAFETY: one past a slot of the stack is at most `stack_end`.
+                *self.initialized_end = unsafe { self.sp.add(1) };
+            }
             // SAFETY: one past a slot of the stack is at most `stack_end`, one past the end
             // of the slice.
             self.sp = unsafe { self.sp.add(1) };
@@ -874,11 +927,10 @@ impl<'i, 's> Stack<'i, 's> {
         Ok(())
     }
 
-    pub(crate) fn new(main: &'i Action, stack: &'s mut [StackValue]) -> Self {
-        let stack_len = stack.len();
-        let bp = stack.as_mut_ptr();
-        // SAFETY: one past the end of the slice is in bounds for `add`.
-        let stack_end = unsafe { bp.add(stack_len) };
+    pub(crate) fn new(main: &'i Action, memory: &'s mut StackMemory) -> Self {
+        let bp = memory.base;
+        // SAFETY: one past the end of the allocation is in bounds for `add`.
+        let stack_end = unsafe { bp.add(memory.capacity) };
         Self {
             current_function_file: main.debug_info.file.clone(),
             current_function_name: "<start>".into(),
@@ -893,8 +945,8 @@ impl<'i, 's> Stack<'i, 's> {
             bp,
             sp: bp,
             stack_end,
+            initialized_end: &mut memory.initialized_end,
             call_frames: Vec::new(),
-            _stack_lifetime: PhantomData,
         }
     }
 }
@@ -988,9 +1040,7 @@ mod tests {
             debug_info: Default::default(),
             instructions: Vec::new(),
         };
-        let mut slots: Vec<StackValue> = std::iter::repeat_with(|| StackValue::Invalid)
-            .take(4)
-            .collect();
+        let mut slots = StackMemory::new(4);
         let mut stack = Stack::new(&action, &mut slots);
         stack.push_value(1.0).unwrap();
         assert!(stack.get_mut_value_ptr(0).is_some());

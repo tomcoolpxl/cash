@@ -18,7 +18,10 @@ pest = "2.9.2"
 pest_derive = "2.9.2"
 lexical = { version = "7", features = ["format"] }
 rand = { version = "0.10.0", default-features = false }
-regex-automata = { version = "0.4.18", default-features = false, features = ["std", "syntax", "meta"] }
+# `unicode`: gawk's `\<`, `\>`, `\y` and `\B` are Unicode word boundaries, which regex-automata
+# builds only with it; the workspace turned it on through other crates, so awk built
+# alone said "error building NFA" for them.
+regex-automata = { version = "0.4.18", default-features = false, features = ["std", "syntax", "meta", "unicode"] }
 regex-syntax = { workspace = true }
 
 [dev-dependencies]

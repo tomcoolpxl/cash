@@ -6109,6 +6109,20 @@ fn awk_with_deadline(program: &str) -> (String, String, Option<i32>) {
     awk_with_deadline_input(program, "")
 }
 
+/// Runs each `(program, input, expected stdout)` case, expecting no
+/// diagnostics and exit status 0 (upstream's, from 47014ad4).
+fn assert_awk_cases(cases: &[(&str, &str, &str)]) {
+    for &(program, input, output) in cases {
+        let (stdout, stderr, status) = awk_with_deadline_input(program, input);
+        assert_eq!(
+            (stdout.as_str(), stderr.as_str()),
+            (output, ""),
+            "{program}"
+        );
+        assert_eq!(status, Some(0), "{program}");
+    }
+}
+
 /// `awk_with_deadline`, with `input` on standard input.
 fn awk_with_deadline_input(program: &str, input: &str) -> (String, String, Option<i32>) {
     use std::io::Write;
@@ -7330,4 +7344,125 @@ fn test_awk_backslash_before_crlf_continues_the_line() {
 #[test]
 fn test_awk_dot_matches_a_newline_as_in_gawk() {
     test_awk!(dot_matches_a_newline_as_in_gawk);
+}
+
+// With RS = "", a last paragraph of one line with no newline after it is
+// still a record; it was dropped.
+#[test]
+fn awk_paragraph_mode_keeps_a_last_line_without_newline() {
+    assert_awk_cases(&[
+        (
+            "BEGIN { RS = \"\" } { print NR \":\" $0 }",
+            "a\n\nb",
+            "1:a\n2:b\n",
+        ),
+        (
+            "BEGIN { RS = \"\" } { print NR \":\" $0 }",
+            "abc",
+            "1:abc\n",
+        ),
+        (
+            "BEGIN { RS = \"\" } { print NR \":\" $0 }",
+            "a\n\n\nb\nc",
+            "1:a\n2:b\nc\n",
+        ),
+    ]);
+}
+
+// With RS = "", newline separates fields whatever FS is, also when $0 is
+// split again after it is assigned or read by plain getline.
+#[test]
+fn awk_paragraph_mode_resplit_uses_newline_too() {
+    assert_awk_cases(&[
+        (
+            "BEGIN { RS = \"\"; FS = \":\" } { $0 = \"d:e\\nf\"; print NF, $3 }",
+            "x\n",
+            "3 f\n",
+        ),
+        (
+            "BEGIN { RS = \"\"; FS = \":\" } NR == 1 { getline; print NF, $3 }",
+            "a:b\nc\n\nd:e\nf\n",
+            "3 f\n",
+        ),
+    ]);
+}
+
+// A function may recurse tens of thousands of calls deep; the operand
+// stack held 2048 values, so about a thousand calls overflowed it.
+#[test]
+fn awk_deep_recursion() {
+    assert_awk_cases(&[(
+        "function f(k) { if (k == 0) return 0; return 1 + f(k - 1) } BEGIN { print f(20000) }",
+        "",
+        "20000\n",
+    )]);
+}
+
+// A printf field width or precision beyond what C allows (INT_MAX) is a
+// runtime error; it was taken as given, and the allocation for it
+// aborted the process, or a literal one overflowed silently.
+#[test]
+fn awk_huge_printf_width_is_an_error() {
+    for program in [
+        "BEGIN { printf \"%*d\", 1e15, 1 }",
+        "BEGIN { printf \"%.*f\", 1e15, 1 }",
+        "BEGIN { printf \"%99999999999999999999d\", 1 }",
+        "BEGIN { x = sprintf(\"%.3000000000s\", \"a\") }",
+    ] {
+        let (_, stderr, status) = awk_with_deadline(program);
+        // A fatal error, which exits 2 here as in gawk; upstream's awk exits 1.
+        assert_eq!(status, Some(2), "{program}: {stderr}");
+        assert!(stderr.contains("too large"), "{program}: {stderr}");
+    }
+}
+
+// printf %a/%A must format 0.0 as 0x0p+0, emit exponent digit 0 when
+// exponent is 0 (1.0 -> 0x1p+0), compute exact width when no radix point is
+// emitted, round to nearest even at reduced precision, and %c must ignore
+// precision.
+#[test]
+fn awk_printf_hex_float_and_char_precision() {
+    assert_awk_cases(&[
+        (
+            "BEGIN { printf \"%a %a\\n\", 0, -0.0 }",
+            "",
+            "0x0p+0 -0x0p+0\n",
+        ),
+        ("BEGIN { printf \"%a %A\\n\", 1, 1 }", "", "0x1p+0 0X1P+0\n"),
+        (
+            "BEGIN { printf \"[%8a][%#8a]\\n\", 2, 2 }",
+            "",
+            "[  0x1p+1][ 0x1.p+1]\n",
+        ),
+        (
+            "BEGIN { printf \"%.1a %.0a\\n\", 1.999, 1.5 }",
+            "",
+            "0x2.0p+0 0x2p+0\n",
+        ),
+        ("BEGIN { printf \"%.3a\\n\", 0.0 }", "", "0x0.000p+0\n"),
+        (
+            "BEGIN { printf \"[%.0c][%3.0c][%-3.0c]\\n\", \"a\", 65, \"b\" }",
+            "",
+            "[a][  A][b  ]\n",
+        ),
+    ]);
+}
+
+// A width or precision past what Rust's format! takes (65535) panicked for %f, %e and
+// %g; gawk writes them, with zeros past the digits a double has. Measured in awk: so
+// much output fills the pipe before the helper reads it.
+#[test]
+fn awk_float_width_and_precision_past_65535_as_gawk() {
+    assert_awk_cases(&[(
+        concat!(
+            "BEGIN {",
+            "s = sprintf(\"%.70000f|\", 1); print length(s), substr(s, 1, 5), substr(s, length(s) - 1);",
+            "s = sprintf(\"%.70000e|\", 1); print length(s), substr(s, length(s) - 5);",
+            "s = sprintf(\"%.70000g|\", 1); print s;",
+            "s = sprintf(\"%070001.2f|\", -1.5); print length(s), substr(s, 1, 4), substr(s, length(s) - 5);",
+            "s = sprintf(\"%-70001.2e|\", 1.5); print length(s), substr(s, 1, 9), substr(s, length(s) - 1) }",
+        ),
+        "",
+        "70003 1.000 0|\n70007 0e+00|\n1|\n70002 -000 01.50|\n70002 1.50e+00   |\n",
+    )]);
 }

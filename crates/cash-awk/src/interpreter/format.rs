@@ -223,10 +223,8 @@ impl FormatArgs {
     pub fn set_width(&mut self, width: i64) {
         if width < 0 {
             self.left_justified = true;
-            self.width = width.unsigned_abs() as usize;
-        } else {
-            self.width = width as usize;
         }
+        self.width = usize::try_from(width.unsigned_abs()).unwrap_or(usize::MAX);
     }
 
     /// Apply a `.*` precision fetched from the argument list. A negative
@@ -235,8 +233,71 @@ impl FormatArgs {
         self.precision = if precision < 0 {
             None
         } else {
-            Some(precision as usize)
+            Some(usize::try_from(precision).unwrap_or(usize::MAX))
         };
+    }
+
+    /// An error if the width or precision is past C's (`INT_MAX`), or cannot be
+    /// allocated: the conversion's output takes at least that much room. Such a width
+    /// was taken as given, and its padding hung awk or aborted it (posixutils f7cbfd89).
+    pub fn reserve_room(&self, target: &mut String) -> Result<(), String> {
+        const TOO_LARGE: &str = "field width or precision too large";
+        let room = self.width.max(self.precision.unwrap_or(0));
+        if room > i32::MAX as usize {
+            return Err(TOO_LARGE.to_string());
+        }
+        target.try_reserve(room).map_err(|_| TOO_LARGE.to_string())
+    }
+
+    /// True if the width or precision is past what Rust's `format!` takes (65535): it
+    /// panics there, so `%f`, `%e` and `%g` go through `fmt_write_wide_float`.
+    pub fn is_past_rust_format(&self) -> bool {
+        const LIMIT: usize = u16::MAX as usize;
+        self.width > LIMIT || self.precision.is_some_and(|precision| precision > LIMIT)
+    }
+}
+
+/// `%f`, `%e` or `%g` (`specifier`) with a width or precision past what Rust's
+/// `format!` takes, as `write` would write it: `printf "%.70000f", 1` panicked. A
+/// double has no more digits than this past its point (1074) or significant (767),
+/// so the rest are zeros, which `%g` drops without `#`. The padding is added here.
+pub fn fmt_write_wide_float(
+    target: &mut String,
+    specifier: char,
+    args: &FormatArgs,
+    write: impl FnOnce(&mut String, &FormatArgs),
+) {
+    const EXACT_DIGITS: usize = 1100;
+    let mut narrow = args.clone();
+    narrow.width = 0;
+    narrow.left_justified = false;
+    narrow.zero_padded = false;
+    let mut zeros = 0;
+    if let Some(precision) = args.precision
+        && precision > EXACT_DIGITS
+    {
+        narrow.precision = Some(EXACT_DIGITS);
+        zeros = precision - EXACT_DIGITS;
+    }
+    let mut body = String::new();
+    write(&mut body, &narrow);
+    if zeros > 0 && (!matches!(specifier, 'g' | 'G') || args.alternative_form) {
+        let at = body.find(['e', 'E']).unwrap_or(body.len());
+        body.insert_str(at, &"0".repeat(zeros));
+    }
+    let padding = args.width.saturating_sub(body.len());
+    if args.left_justified {
+        target.push_str(&body);
+        pad_target(target, padding, b' ');
+    } else if args.zero_padded {
+        let sign = usize::from(body.starts_with(['-', '+', ' ']));
+        let (sign, digits) = body.split_at(sign);
+        target.push_str(sign);
+        pad_target(target, padding, b'0');
+        target.push_str(digits);
+    } else {
+        pad_target(target, padding, b' ');
+        target.push_str(&body);
     }
 }
 
@@ -472,23 +533,46 @@ pub fn fmt_write_hex_float(
 
     let bits = value.to_bits();
     let biased_exponent = ((bits >> 52) & 0x7ff) as i64;
-    let (exponent, first_digit) = if biased_exponent == 0 {
-        // subnormal number
-        (-1022, '0')
+    let raw_fraction = bits & 0x000f_ffff_ffff_ffff;
+    let (exponent, mut sig) = if biased_exponent == 0 && raw_fraction == 0 {
+        // Zero has exponent 0 (0x0p+0 / -0x0p+0).
+        (0, 0u64)
+    } else if biased_exponent == 0 {
+        // Subnormal number
+        (-1022, raw_fraction)
     } else {
-        (biased_exponent - 1023, '1')
+        (biased_exponent - 1023, (1u64 << 52) | raw_fraction)
     };
+
+    // Round to nearest even when explicit precision is less than 13 hex digits.
+    if let Some(precision) = args.precision {
+        if precision < 13 && sig != 0 {
+            let shift = (13 - precision) * 4;
+            let kept = sig >> shift;
+            let rem = sig & ((1u64 << shift) - 1);
+            let half = 1u64 << (shift - 1);
+            let round_up = rem > half || (rem == half && (kept & 1) != 0);
+            sig = (kept + u64::from(round_up)) << shift;
+        }
+    }
+
+    let first_digit = char::from(b'0' + (sig >> 52) as u8);
+    let fraction = sig & 0x000f_ffff_ffff_ffff;
+
     let exponent_sign = if exponent < 0 { '-' } else { '+' };
     let mut exponent_buffer = [0u8; 4];
-    let exponent_buffer_length = number_to_digits(
+    let mut exponent_buffer_length = number_to_digits(
         &mut exponent_buffer,
         exponent.unsigned_abs(),
         10,
         &BASE_10_DIGITS,
     );
+    if exponent_buffer_length == 0 {
+        exponent_buffer[exponent_buffer.len() - 1] = b'0';
+        exponent_buffer_length = 1;
+    }
     let exponent_buffer_start = exponent_buffer.len() - exponent_buffer_length;
 
-    let fraction = bits & 0x000f_ffff_ffff_ffff;
     // leading 0s are significant in this case
     let mut fraction_buffer = [b'0'; 13];
     let x_char;
@@ -517,8 +601,14 @@ pub fn fmt_write_hex_float(
         extra_trailing_zeros = 0;
     };
 
-    let number_length =
-        sign.len() + 4 + fraction_buffer_length + extra_trailing_zeros + 2 + exponent_buffer_length;
+    let has_radix = fraction_buffer_length != 0 || args.alternative_form;
+    let number_length = sign.len()
+        + 3
+        + usize::from(has_radix)
+        + fraction_buffer_length
+        + extra_trailing_zeros
+        + 2
+        + exponent_buffer_length;
 
     let copy_fraction = |target: &mut String| {
         if fraction_buffer_length != 0 {

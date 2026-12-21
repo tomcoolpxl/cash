@@ -10,7 +10,7 @@
 use super::format::{
     FormatArgs, IntegerFormat, fmt_write_decimal_float, fmt_write_float_general,
     fmt_write_hex_float, fmt_write_scientific_float, fmt_write_signed_f64, fmt_write_special_float,
-    fmt_write_string, fmt_write_unsigned, parse_conversion_specifier_args,
+    fmt_write_string, fmt_write_unsigned, fmt_write_wide_float, parse_conversion_specifier_args,
 };
 use super::record::{FieldSeparator, FieldsState, field_separators, split_record};
 use super::stack::{Stack, array_place};
@@ -87,6 +87,7 @@ pub(crate) fn sprintf(
                 }
                 current_arg -= 1;
                 let value = swap_with_default(&mut values[current_arg]);
+                args.reserve_room(&mut result)?;
                 format_one_conversion(&mut result, specifier, value, &args, float_format)?;
                 next = iter.next();
             }
@@ -148,17 +149,19 @@ fn format_one_conversion(
             let value = value.scalar_as_f64();
             fmt_write_hex_float(result, value, specifier == 'a', args);
         }
-        'f' | 'F' => {
+        'f' | 'F' | 'e' | 'E' | 'g' | 'G' => {
             let value = value.scalar_as_f64();
-            fmt_write_decimal_float(result, value, specifier == 'f', args);
-        }
-        'e' | 'E' => {
-            let value = value.scalar_as_f64();
-            fmt_write_scientific_float(result, value, specifier == 'e', args);
-        }
-        'g' | 'G' => {
-            let value = value.scalar_as_f64();
-            fmt_write_float_general(result, value, specifier == 'g', args);
+            let lowercase = specifier.is_ascii_lowercase();
+            let write = |target: &mut String, args: &FormatArgs| match specifier {
+                'f' | 'F' => fmt_write_decimal_float(target, value, lowercase, args),
+                'e' | 'E' => fmt_write_scientific_float(target, value, lowercase, args),
+                _ => fmt_write_float_general(target, value, lowercase, args),
+            };
+            if args.is_past_rust_format() {
+                fmt_write_wide_float(result, specifier, args, write);
+            } else {
+                write(result, args);
+            }
         }
         'c' => {
             let ch = match &value.value {

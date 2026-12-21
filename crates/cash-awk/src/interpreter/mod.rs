@@ -16,7 +16,9 @@ use io::{
 use rand::rngs::SmallRng;
 use rand::{RngExt as _, SeedableRng};
 use record::{FieldSeparator, FieldsState, Record, ere_escape_char, record_index};
-use stack::{ArrayIterator, ExecutionResult, Place, Stack, StackValue, compare_op, numeric_op};
+use stack::{
+    ArrayIterator, ExecutionResult, Place, Stack, StackMemory, StackValue, compare_op, numeric_op,
+};
 use string::AwkString;
 use value::{AwkRefType, AwkValue, AwkValueRef, AwkValueVariant};
 
@@ -60,7 +62,9 @@ mod value;
 #[cfg(test)]
 mod tests;
 
-const STACK_SIZE: usize = 2048;
+/// The room on the operand stack, in values: enough for a recursion some
+/// 100000 calls deep (see `StackMemory`).
+const STACK_SIZE: usize = 1 << 18;
 
 pub(crate) fn bool_to_f64(p: bool) -> f64 {
     if p { 1.0 } else { 0.0 }
@@ -875,7 +879,7 @@ impl Interpreter {
         action: &Action,
         functions: &[Function],
         record: &mut Record,
-        stack: &mut [StackValue],
+        stack: &mut StackMemory,
         global_env: &mut GlobalEnv,
         input: &mut MainInput,
     ) -> Result<ExecutionResult, String> {
@@ -1783,9 +1787,7 @@ pub fn interpret_with_eol(
         .map(|(k, v)| (k, maybe_numeric_string(v)))
         .collect();
 
-    let mut stack = iter::repeat_with(|| StackValue::Invalid)
-        .take(STACK_SIZE)
-        .collect::<Vec<StackValue>>();
+    let mut stack = StackMemory::new(STACK_SIZE);
     let mut current_record = Record::default();
     let mut interpreter = Interpreter::new(args, env, program.constants, program.globals_count);
     interpreter.global_names = vec![Rc::from(""); interpreter.globals.len()];
