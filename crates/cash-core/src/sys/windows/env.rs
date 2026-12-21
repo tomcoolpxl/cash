@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 /// Windows-specific fixups.
 ///
 /// Normalizes well-known variable names to POSIX conventions, copies
-/// `TEMP`/`TMP` to `TMPDIR` (preserving originals for native Windows apps),
+/// `TEMP`/`TMP` to `TMPDIR` (preserving originals for native Windows apps), sets
+/// `TERM` to `xterm-256color` when nothing set it (as Git Bash's runtime does),
 /// and synthesizes `HOME` if it is not natively defined.
 ///
 /// A [`BTreeMap`] is used (rather than `HashMap`) so iteration order is
@@ -89,6 +90,16 @@ where
     // would stop at that boundary. `$0` already names cash; `$SHELL` now agrees.
     if let Ok(own) = std::env::current_exe() {
         vars.insert("SHELL".to_string(), cash_win32::path::render(&own));
+    }
+
+    // cash: `TERM` when nothing set it, as Git Bash's runtime (MSYS2) exports it. Windows
+    // Terminal and the console set none, and a program that reads it found no terminal:
+    // uutils' `dircolors` 0.13, like GNU's, then gives `LS_COLORS=''`, so `eval
+    // "$(dircolors)"` turned `ls`'s colours off. The console does VT sequences, which
+    // is what MSYS2 decides `xterm-256color` by, and cash's `tput` takes the same.
+    // An empty `TERM`, or one a user set, is theirs.
+    if !vars.keys().any(|name| name.eq_ignore_ascii_case("TERM")) {
+        vars.insert("TERM".to_string(), "xterm-256color".to_string());
     }
 
     // Copy TEMP/TMP to TMPDIR if TMPDIR doesn't already exist.
@@ -216,6 +227,27 @@ mod tests {
     fn falls_back_to_tmp_when_no_temp() {
         let vars = run(&[("TMP", "two")]);
         assert_eq!(vars.get("TMPDIR").map(String::as_str), Some("two"));
+    }
+
+    #[test]
+    fn term_is_xterm_256color_when_nothing_set_it() {
+        let vars = run(&[("Path", r"C:\Windows")]);
+        assert_eq!(vars.get("TERM").map(String::as_str), Some("xterm-256color"));
+    }
+
+    #[test]
+    fn a_term_already_set_is_kept_even_empty_or_in_other_case() {
+        let vars = run(&[("TERM", "dumb")]);
+        assert_eq!(vars.get("TERM").map(String::as_str), Some("dumb"));
+        let vars = run(&[("TERM", "")]);
+        assert_eq!(vars.get("TERM").map(String::as_str), Some(""));
+        let vars = run(&[("Term", "vt100")]);
+        let terms: Vec<_> = vars
+            .iter()
+            .filter(|(name, _)| name.eq_ignore_ascii_case("TERM"))
+            .map(|(_, value)| value.as_str())
+            .collect();
+        assert_eq!(terms, ["vt100"]);
     }
 
     #[test]

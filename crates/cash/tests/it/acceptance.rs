@@ -193,6 +193,30 @@ fn paths_derived_from_home_are_canonical_too() {
 }
 
 #[test]
+fn term_is_xterm_256color_when_nothing_set_it_as_in_git_bash() {
+    // Windows Terminal sets no TERM, and dircolors (uutils 0.13, as GNU) then found no
+    // terminal: `LS_COLORS=''`, so `eval "$(dircolors)"` turned ls's colours off.
+    let script = "echo \"[$TERM]\"; env | grep -c '^TERM='; dircolors -b | head -1 | cut -c1-15";
+    let out = output_of(
+        cash_command()
+            .env_remove("TERM")
+            .env_remove("COLORTERM")
+            .args(["-c", script]),
+    );
+    assert_eq!(
+        out.stdout, "[xterm-256color]\n1\nLS_COLORS='rs=0",
+        "{}",
+        out.stderr
+    );
+    let out = output_of(
+        cash_command()
+            .env("TERM", "dumb")
+            .args(["-c", "echo $TERM"]),
+    );
+    assert_eq!(out.stdout, "dumb");
+}
+
+#[test]
 fn unix_spellings_work_for_file_operations() {
     // D10's second chokepoint: every path cash resolves itself funnels through
     // absolute_path, so these work without each call site knowing about it.

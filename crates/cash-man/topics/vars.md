@@ -40,6 +40,9 @@ capital in it: `$Seconds` reads `SECONDS`, and `$seconds` is unset until you set
   `help paths`).
 - `HOME`: from `USERPROFILE` when not set, spelled `C:/Users/me`.
 - `TMPDIR`: from `TEMP` when not set. `/tmp` is that directory.
+- `TERM`: `xterm-256color` when not set, as Git Bash sets it, and exported. Windows
+  Terminal and the console set none, and without one `dircolors` and other programs
+  that read it find no terminal to colour. A `TERM` you set, even empty, is kept.
 - `SHELL` and `BASH`: cash's own path. `BASH_VERSION` is `5.3.15(1)-release`, the Bash
   cash follows.
 - `OSTYPE` is `windows`; `MACHTYPE` is like `x86_64-pc-windows`; `HOSTNAME` is the

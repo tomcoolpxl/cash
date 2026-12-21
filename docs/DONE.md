@@ -3891,3 +3891,9 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   `OsString`, and the shell's own reading of it as a `String` (to find the command
   `timeout` runs) panicked, which would have ended an interactive shell at `timeout 5
   cmd`; every value is now read raw and every flag with `try_`, for `env` too.
+- **`TERM` is `xterm-256color` when nothing set it** (picked by the user 2026-12-21, from
+  three ways): exported, as Git Bash's MSYS2 runtime sets it. Windows Terminal and the
+  console set none, and uutils' `dircolors` 0.13, now as GNU's, gave `LS_COLORS=''`
+  without one, so `eval "$(dircolors)"` would have turned `ls`'s colours off; CI, which
+  has no `TERM`, caught it in the dircolors page's example. A `TERM` that is set, even
+  empty, is kept; `help vars` says so.
