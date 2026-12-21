@@ -14,7 +14,7 @@ use clap::{Arg, ArgAction, ArgGroup, ArgMatches, Command};
 use jiff::civil::Time;
 use jiff::fmt::strtime;
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, ToSpan, Zoned};
+use jiff::{Timestamp, ToSpan, ZonedDateTime};
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -129,13 +129,32 @@ mod format {
 
 // cash: times are std's `SystemTime`, set with `fs::set_times`, where uutils has the
 // `filetime` crate, which since 0.2.30 only wraps them and marks itself deprecated.
-fn timestamp_to_filetime(ts: Timestamp) -> SystemTime {
-    SystemTime::from(ts)
+// A time Windows cannot hold, before 1601, is `None`: jiff 0.2 panicked converting one
+// (`touch -d 1000-01-01` crashed), and jiff 1 says so instead.
+fn timestamp_to_filetime(ts: Timestamp) -> Option<SystemTime> {
+    SystemTime::try_from(ts).ok()
 }
 
-fn filetime_to_zoned(ft: SystemTime) -> Option<Zoned> {
+fn filetime_to_zoned(ft: SystemTime) -> Option<ZonedDateTime> {
     let ts = Timestamp::try_from(ft).ok()?;
-    Some(Zoned::new(ts, TimeZone::system()))
+    Some(ZonedDateTime::new(ts, TimeZone::system()))
+}
+
+// cash: `parse_datetime` moves with `uu_date`, which names its version, so that `touch -d`
+// reads a date as `date -d` does (.github/dependabot.yml). The one `uu_date` 0.12 takes
+// is on jiff 0.2, the rest of touch on jiff 1: the reference time, always in the system's
+// zone, crosses as its seconds and nanoseconds, and so does the answer.
+fn for_parse_datetime(at: &ZonedDateTime) -> Option<jiff02::Zoned> {
+    let ts = jiff02::Timestamp::new(
+        at.timestamp().as_second(),
+        at.timestamp().subsec_nanosecond(),
+    )
+    .ok()?;
+    Some(ts.to_zoned(jiff02::tz::TimeZone::system()))
+}
+
+fn from_parse_datetime(ts: jiff02::Timestamp) -> Option<SystemTime> {
+    timestamp_to_filetime(Timestamp::new(ts.as_second(), ts.subsec_nanosecond()).ok()?)
 }
 
 /// The time `seconds` from the Unix epoch, when the system's time can hold it.
@@ -394,7 +413,7 @@ pub fn touch(files: &[InputFile], opts: &Options) -> Result<(), TouchError> {
             (atime, mtime)
         }
         Source::Now => {
-            let now = timestamp_to_filetime(Timestamp::now());
+            let now = SystemTime::now();
             (now, now)
         }
         &Source::Timestamp(ts) => (ts, ts),
@@ -626,7 +645,7 @@ fn stat(path: &Path, follow: bool) -> std::io::Result<(SystemTime, SystemTime)> 
     Ok((metadata.accessed()?, metadata.modified()?))
 }
 
-fn parse_date(ref_zoned: Zoned, s: &str) -> Result<SystemTime, TouchError> {
+fn parse_date(ref_zoned: ZonedDateTime, s: &str) -> Result<SystemTime, TouchError> {
     // This isn't actually compatible with GNU touch, but there doesn't seem to
     // be any simple specification for what format this parameter allows and I'm
     // not about to implement GNU parse_datetime.
@@ -643,9 +662,10 @@ fn parse_date(ref_zoned: Zoned, s: &str) -> Result<SystemTime, TouchError> {
     //
     if let Ok(parsed) = strtime::parse(format::POSIX_LOCALE, s)
         .and_then(|tm| tm.to_datetime())
-        .and_then(|dt| TimeZone::UTC.to_zoned(dt))
+        .and_then(|dt| TimeZone::UTC.to_zoned_datetime(dt))
+        && let Some(time) = timestamp_to_filetime(parsed.timestamp())
     {
-        return Ok(timestamp_to_filetime(parsed.timestamp()));
+        return Ok(time);
     }
 
     // Also support other formats found in the GNU tests like
@@ -658,22 +678,23 @@ fn parse_date(ref_zoned: Zoned, s: &str) -> Result<SystemTime, TouchError> {
     ] {
         if let Ok(parsed) = strtime::parse(fmt, s)
             .and_then(|tm| tm.to_datetime())
-            .and_then(|dt| TimeZone::UTC.to_zoned(dt))
+            .and_then(|dt| TimeZone::UTC.to_zoned_datetime(dt))
+            && let Some(time) = timestamp_to_filetime(parsed.timestamp())
         {
-            return Ok(timestamp_to_filetime(parsed.timestamp()));
+            return Ok(time);
         }
     }
 
     // "Equivalent to %Y-%m-%d (the ISO 8601 date format). (C99)"
     // ("%F", ISO_8601_FORMAT),
-    if let Ok(filetime) = strtime::parse(format::ISO_8601, s)
+    if let Ok(zdt) = strtime::parse(format::ISO_8601, s)
         .and_then(|tm| tm.to_date())
         .and_then(|date| {
             TimeZone::system()
-                .to_ambiguous_zoned(date.to_datetime(Time::midnight()))
+                .to_ambiguous_zoned_datetime(date.to_datetime(Time::midnight()))
                 .unambiguous()
         })
-        .map(|zdt| timestamp_to_filetime(zdt.timestamp()))
+        && let Some(filetime) = timestamp_to_filetime(zdt.timestamp())
     {
         return Ok(filetime);
     }
@@ -686,10 +707,12 @@ fn parse_date(ref_zoned: Zoned, s: &str) -> Result<SystemTime, TouchError> {
         return Ok(time);
     }
 
-    if let Ok(parsed) = parse_datetime::parse_datetime_at_date(ref_zoned, s)
+    if let Some(reference) = for_parse_datetime(&ref_zoned)
+        && let Ok(parsed) = parse_datetime::parse_datetime_at_date(reference, s)
         && let Some(zoned) = parsed.into_zoned()
+        && let Some(time) = from_parse_datetime(zoned.timestamp())
     {
-        return Ok(timestamp_to_filetime(zoned.timestamp()));
+        return Ok(time);
     }
 
     Err(TouchError::InvalidDateFormat(s.to_owned()))
@@ -728,7 +751,11 @@ fn prepend_century(s: &str) -> UResult<String> {
 fn parse_timestamp(s: &str) -> UResult<SystemTime> {
     use format::{YYYYMMDDHHMM, YYYYMMDDHHMM_DOT_SS};
 
-    let current_year = || Timestamp::now().to_zoned(TimeZone::system()).year();
+    let current_year = || {
+        Timestamp::now()
+            .to_zoned_datetime(TimeZone::system())
+            .year()
+    };
 
     let (format, ts) = match s.chars().count() {
         15 => (YYYYMMDDHHMM_DOT_SS, s.to_owned()),
@@ -770,9 +797,9 @@ fn parse_timestamp(s: &str) -> UResult<SystemTime> {
 
     // Due to daylight saving time switch, local time can jump from 1:59 AM to
     // 3:00 AM, in which case any time between 2:00 AM and 2:59 AM is not valid.
-    // Jiff's `to_ambiguous_zoned(...).unambiguous()` handles this case.
+    // Jiff's `to_ambiguous_zoned_datetime(...).unambiguous()` handles this case.
     let local = TimeZone::system()
-        .to_ambiguous_zoned(dt)
+        .to_ambiguous_zoned_datetime(dt)
         .unambiguous()
         .map_err(|_| {
             USimpleError::new(
@@ -781,7 +808,12 @@ fn parse_timestamp(s: &str) -> UResult<SystemTime> {
             )
         })?;
 
-    Ok(timestamp_to_filetime(local.timestamp()))
+    timestamp_to_filetime(local.timestamp()).ok_or_else(|| {
+        USimpleError::new(
+            1,
+            translate!("touch-error-invalid-date-format", "date" => s.quote()),
+        )
+    })
 }
 
 #[cfg(test)]

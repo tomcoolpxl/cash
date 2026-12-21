@@ -54,3 +54,24 @@ fn a_read_only_file_takes_new_times_and_seconds_out_of_range_are_refused() {
         out.stderr
     );
 }
+
+#[test]
+fn a_date_before_1601_is_refused_not_a_crash() {
+    // Windows keeps file times from 1601 on. jiff 0.2 panicked converting an earlier date
+    // ("duration too big"), so `-d` and `-t` crashed touch with status 101; both are
+    // refused now, and the file is not made. 1601 itself still works.
+    let scratch = Scratch::new("touch-before-1601");
+    let out = run_in(
+        scratch.path(),
+        "touch -d 1000-01-01 old; echo \"d $?\"; touch -t 150001010000 older; echo \"t $?\"; \
+         ls; touch -d 1601-06-01 first; echo \"f $?\"; date -u -r first +%Y",
+    );
+    assert_eq!(out.stdout, "d 1\nt 1\nf 0\n1601", "{}", out.stderr);
+    assert!(
+        out.stderr.contains("1000-01-01")
+            && out.stderr.contains("150001010000")
+            && !out.stderr.contains("panicked"),
+        "{}",
+        out.stderr
+    );
+}

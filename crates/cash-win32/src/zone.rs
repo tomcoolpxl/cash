@@ -94,7 +94,7 @@ impl Zone {
         use jiff::fmt::strtime::{BrokenDownTime, Config, PosixCustom};
         let (offset, name) = self.at(when);
         let format = gnu_for_jiff(format, &name);
-        let zoned = when.to_zoned(TimeZone::fixed(offset));
+        let zoned = when.to_zoned_datetime(TimeZone::fixed(offset));
         let config = Config::new().custom(PosixCustom::new()).lenient(true);
         BrokenDownTime::from(&zoned)
             .to_string_with_config(&config, &format)
