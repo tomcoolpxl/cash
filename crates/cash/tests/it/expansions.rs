@@ -430,3 +430,16 @@ fn parameter_expansion_edge_cases_match_bash() {
         );
     }
 }
+
+#[test]
+fn a_substitution_of_output_that_is_not_utf8_goes_on() {
+    // `x=$(printf 'a\377b')` failed the whole command line with "stream did not contain
+    // valid UTF-8", and what followed on the line never ran. Bash keeps the byte; cash's
+    // strings hold it as U+FFFD, as `read` and `$'\xff'` do, and the length is Bash's.
+    check(&[
+        ("x=$(printf 'a\\377b'); echo ${#x} $?", "3 0"),
+        ("x=$(printf 'a\\377b' | cat); echo ${#x}", "3"),
+        ("x=${ printf 'a\\377b'; }; echo ${#x}", "3"),
+        ("echo \"$(printf '\\377')\" | od -An -tx1", " ef bf bd 0a"),
+    ]);
+}

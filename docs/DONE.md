@@ -3842,3 +3842,9 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   upstream's tests. `-l`'s `e(100)` and `a(10^15)`, `quit` in a loop, `1/0; quit`,
   `a[i++] += 5`, `b[i] = (i=2)`, `1^10000000`, a bare `.`, `bc -l -l`, and GNU bc's
   newline before a body and `return x`.
+- **A command substitution of output that is not UTF-8 failed its command line**
+  (found 2026-12-21, porting awk's byte fixes): done. `x=$(printf 'a\377b')`, or `$(...)` of
+  a Latin-1 file, said "stream did not contain valid UTF-8" and ran nothing more on the
+  line, in 2.5.6 too. The output is read as bytes and each bad one held as U+FFFD, as
+  `read` and `$'\xff'` hold it; `${#x}` is Bash's. Keeping the byte itself is the
+  open TODO item on strings that are not UTF-8.

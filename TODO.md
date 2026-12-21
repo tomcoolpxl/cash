@@ -277,8 +277,8 @@ path. The rest, by theme:
   spaces under `IFS=:`, the words kept whole under `IFS=': '`, a leading space under
   `IFS=x`; no one rule found). A quoted `"${v-$@}"` is as Bash has it.
 - `${x@P}`: `\v` is cash's version, `\s` the script's name (by design).
-- Bytes that are not UTF-8 become U+FFFD (`$'\xff'`, `read`, `%q`), and `$'\U'` above
-  U+10FFFF.
+- Bytes that are not UTF-8 become U+FFFD (`$'\xff'`, `read`, `%q`, `$(...)`), and
+  `$'\U'` above U+10FFFF.
 
 **Traps, signals and jobs**: done, in docs/DONE.md (the phase after 1.48.0; the two
 left over, job control through pipes and a job finished before a plain `wait`, in the

@@ -1590,10 +1590,14 @@ impl<'a, SE: extensions::ShellExtensions> WordExpander<'a, SE> {
                 } else {
                     let (mut reader, writer) = std::io::pipe()?;
                     params.set_fd(crate::openfiles::OpenFiles::STDOUT_FD, writer.into());
+                    // Bytes that are not UTF-8 become U+FFFD, as in `$(...)`.
                     let read_task = tokio::task::spawn_blocking(move || {
-                        let mut output = String::new();
-                        std::io::Read::read_to_string(&mut reader, &mut output)?;
-                        Ok::<_, std::io::Error>(output)
+                        let mut bytes = Vec::new();
+                        std::io::Read::read_to_end(&mut reader, &mut bytes)?;
+                        Ok::<_, std::io::Error>(match String::from_utf8(bytes) {
+                            Ok(text) => text,
+                            Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
+                        })
                     });
                     self.shell.note_current_shell_substitution(true);
                     let run_result = self
