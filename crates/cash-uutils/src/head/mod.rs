@@ -573,7 +573,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     // Capture before obsolete options such as `-5` are rewritten to `-n 5`.
     let diag_args = uucore::diagnostics::capture(&raw_args);
     let args: Vec<_> = arg_iterate(raw_args.into_iter())?.collect();
-    let matches = uucore::clap_localization::handle_clap_result(uu_app(), args)?;
+    let matches = crate::clap_errors::handle_clap_result(uu_app(), args)?;
     let options =
         HeadOptions::get_from(&matches).map_err(|e| e.into_error(diag_args.as_deref()))?;
     uu_head(&options)

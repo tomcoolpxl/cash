@@ -40,7 +40,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     // Capture before the obsolete `-22` spelling is rewritten to `-l 22`.
     let diag_args = uucore::diagnostics::capture(&raw_args);
     let (args, obs_lines) = handle_obsolete(raw_args.into_iter());
-    let matches = uucore::clap_localization::handle_clap_result(uu_app(), args)?;
+    let matches = crate::clap_errors::handle_clap_result(uu_app(), args)?;
 
     let settings = Settings::from(&matches, obs_lines.as_deref()).map_err(|e| {
         let message = format!("{e}");

@@ -5,7 +5,10 @@
 
 use clap::{Arg, ArgAction, Command, ValueHint};
 use std::ffi::OsString;
-pub use uucore::{format_usage, translate};
+pub use uucore::format_usage;
+
+use crate::messages::translate;
+use crate::split::MESSAGES;
 
 pub const ARG_INPUT: &str = "input";
 pub const ARG_PREFIX: &str = "prefix";

@@ -2108,7 +2108,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
         index_legacy_warnings(&processed_args, &mut legacy_warnings);
     }
     let matches =
-        uucore::clap_localization::handle_clap_result_with_exit_code(uu_app(), processed_args, 2)?;
+        crate::clap_errors::handle_clap_result_with_exit_code(uu_app(), processed_args, 2)?;
 
     // Prevent -o/--output to be specified multiple times
     if matches

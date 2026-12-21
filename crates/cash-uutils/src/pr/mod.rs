@@ -400,7 +400,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     let opt_args = recreate_arguments(&args);
 
     let command = uu_app();
-    let matches = uucore::clap_localization::handle_clap_result(command, opt_args)?;
+    let matches = crate::clap_errors::handle_clap_result(command, opt_args)?;
 
     #[allow(clippy::unwrap_used, reason = "default value is set by clap")]
     let files = matches

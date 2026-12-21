@@ -667,9 +667,9 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
                 // Let caller handle help/version
                 return Err(map_clap_errors(clap_error));
             }
-            // Use ErrorFormatter directly to handle error
-            let formatter = uucore::clap_localization::ErrorFormatter::new("uniq");
-            formatter.print_error_and_exit_with_callback(&clap_error, 1, || {});
+            // With uniq's own usage line (crate::clap_errors).
+            let code = crate::clap_errors::print_error(&clap_error, 1);
+            std::process::exit(code);
         }
     };
 

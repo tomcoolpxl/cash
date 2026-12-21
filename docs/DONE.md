@@ -3804,3 +3804,26 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   entry, which does not, and VS Code and its agents compare it with what they typed: the
   line's ending is left out now. cash also says `P;IsWindows=True`, as the script does
   for Git Bash, so that VS Code's command detection allows for ConPTY.
+- **A bad option to `tac` prints `Usage: tac-usage`** (2026-12-21, found by the research
+  for the #28 upstreams; seen in 2.5.6): a message id where the usage line belongs, for
+  `tac`, `sort`, `tee`, `uniq`, `cat`, `head`, `shuf`, `ptx`, `pr` and `paste`. The
+  cash-uutils README says 1.10.0 and 1.11.0 had the same symptom, so it came back.
+- **Claude Code 2.1.219 and later take only a `bash.exe` as its Bash** (2026-12-21,
+  trying cash as Claude Code's Bash): `CLAUDE_CODE_GIT_BASH_PATH` naming `cash.exe` is
+  passed over ("is not a bash/sh binary") for Git Bash, so cash needs a `bash.exe` name
+  (a hard link) in a directory that is not on `PATH`. Its 2.1.353 sends each command
+  through `LC_ALL=C read -N` (fixed: `read` counted characters) and runs `pwd -PW`,
+  which cash has. Not yet run end to end: the `claude` CLI's sign-in had expired.
+- **cash as Claude Code's Bash** (picked by the user 2026-12-21): done.
+  `cash --agent-bash` makes `agent\bash.exe` beside `cash.exe`, a hard link, and prints
+  the `settings.json` line; the setup's finish step makes it in every version
+  directory. A live run of Claude Code 2.1.353 (`claude -p`, Haiku) with it as
+  `CLAUDE_CODE_GIT_BASH_PATH` ran every command as Bash would: its shell snapshot,
+  the directory kept between calls, quoting, pipes, non-ASCII text, a here-document,
+  `python` given `$(pwd -W)`. 2.5.6 passed the same run; the `read -N` fix is
+  Bash's behaviour, not what this run needed. `help agents` and the README say how.
+- **`Usage: tac-usage` after an unknown option** (found 2026-12-21): done. uucore
+  printed the error itself and took the usage line from its own messages; the tools
+  cash made its own (`crates/cash-uutils`) go through `clap_errors` now, which leaves
+  that error to clap and the tool's command. `split --help` was all ids too: its
+  command still took uucore's `translate!`. A test runs all 20 tools with a bad option.

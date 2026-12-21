@@ -14,10 +14,34 @@
 use crate::common::{Scratch, cash_command, run};
 
 /// Every tool taken from uutils.
-const TOOLS: [&str; 18] = [
+const TOOLS: [&str; 20] = [
     "cat", "cp", "head", "ln", "mkdir", "mv", "paste", "pr", "ptx", "rm", "rmdir", "shred", "shuf",
-    "sort", "tac", "tail", "tee", "uniq",
+    "sort", "split", "tac", "tail", "tee", "touch", "uniq",
 ];
+
+/// An unknown option ends in the tool's usage line. uucore printed the error and looked
+/// the line up in its own messages, which have none of these tools': `Usage: tac-usage`.
+#[test]
+fn an_unknown_option_shows_the_tools_usage_not_its_id() {
+    for tool in TOOLS {
+        let out = run(&format!("{tool} --no-such-option </dev/null"));
+        let usage = out
+            .stderr
+            .lines()
+            .find(|line| line.starts_with("Usage: "))
+            .unwrap_or_else(|| panic!("{tool}: no usage line: {}", out.stderr));
+        assert!(
+            usage.starts_with(&format!("Usage: {tool} ")),
+            "{tool}: {usage}"
+        );
+        assert!(
+            out.stderr.contains("'--no-such-option'"),
+            "{tool}: {}",
+            out.stderr
+        );
+        assert_ne!(out.code, 0, "{tool}");
+    }
+}
 
 #[test]
 fn the_tools_taken_from_uutils_speak_english_not_message_ids() {
@@ -48,6 +72,8 @@ fn the_tools_taken_from_uutils_speak_english_not_message_ids() {
         ("cp --help", "Usage: cp [OPTION]... [-T] SOURCE DEST"),
         ("mv --help", "Usage: mv [OPTION]... [-T] SOURCE DEST"),
         ("mkdir --help", "Usage: mkdir [OPTION]... DIRECTORY..."),
+        ("split --help", "Usage: split [OPTION]... [INPUT [PREFIX]]"),
+        ("split --help", "put SIZE bytes per output file"),
     ] {
         let out = run(script);
         let text = format!("{}{}", out.stdout, out.stderr);

@@ -916,7 +916,7 @@ mod options {
 
 #[uucore::main]
 pub fn uumain(args: impl uucore::Args) -> UResult<()> {
-    let mut matches = uucore::clap_localization::handle_clap_result(uu_app(), args)?;
+    let mut matches = crate::clap_errors::handle_clap_result(uu_app(), args)?;
     let mut config = get_config(&mut matches)?;
 
     let input_files;

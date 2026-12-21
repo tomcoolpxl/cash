@@ -28,18 +28,12 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
-entry, VS Code's marks.
+entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`.
 
-1. **cash as Claude Code's Bash**: a `bash.exe` hard link to cash in an `agent`
-   directory beside it, not on `PATH`, made by both installers on every install and
-   upgrade *and* by `cash --agent-bash` on request (the user picked both). Made, with
-   the setup's finish step. Left: a live run of Claude Code with it once the user has
-   signed the `claude` CLI in again (`run-353.sh` in the session's scratch directory,
-   `cc-bash-test/`); then the settings line in `cash help agents` and the README; and
-   after the release, `& "$dir\cash.exe" --agent-bash *> $null` in the bucket's
-   `post_install` (an older cash does not know the option).
-2. **`Usage: tac-usage`** (Found along the way, below).
-3. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
+1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
+   --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
+   the option), so that Scoop's install makes it as the setup's does.
+2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
    - sed: a numeric range with a branch or `D` loops forever (97d619cc), `y/o/0/ ;p`
@@ -551,17 +545,6 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   floppy is listed only once mounted; on Windows every drive letter is, so this is a
   Windows difference. `coolfetch`'s fix (`sysinfo::disk_usages`, one thread a drive,
   half a second in all) would carry over, with such a drive shown as not answering.
-- **A bad option to `tac` prints `Usage: tac-usage`** (2026-12-21, found by the research
-  for the #28 upstreams; seen in 2.5.6): a message id where the usage line belongs, for
-  `tac`, `sort`, `tee`, `uniq`, `cat`, `head`, `shuf`, `ptx`, `pr` and `paste`. The
-  cash-uutils README says 1.10.0 and 1.11.0 had the same symptom, so it came back.
-- **Claude Code 2.1.219 and later take only a `bash.exe` as its Bash** (2026-12-21,
-  trying cash as Claude Code's Bash): `CLAUDE_CODE_GIT_BASH_PATH` naming `cash.exe` is
-  passed over ("is not a bash/sh binary") for Git Bash, so cash needs a `bash.exe` name
-  (a hard link) in a directory that is not on `PATH`. Its 2.1.353 sends each command
-  through `LC_ALL=C read -N` (fixed: `read` counted characters) and runs `pwd -PW`,
-  which cash has. Not yet run end to end: the `claude` CLI's sign-in had expired.
-
 ---
 
 ## Decided, written down so it is not decided twice

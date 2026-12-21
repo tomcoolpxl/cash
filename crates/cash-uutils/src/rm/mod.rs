@@ -381,7 +381,7 @@ fn handle_parse_error(e: clap::Error, args: &[OsString]) -> Box<dyn UError> {
         return 1.into();
     }
     // Otherwise defer to the standard clap handling (incl. `--help`/`--version`).
-    match uucore::clap_localization::handle_clap_result(uu_app(), args.iter()) {
+    match crate::clap_errors::handle_clap_result(uu_app(), args.iter()) {
         Ok(_) => 1.into(),
         Err(e) => e,
     }

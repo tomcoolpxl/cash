@@ -52,7 +52,7 @@ pub fn uumain(args: impl uucore::Args) -> UResult<()> {
     // cash: `-m` and `-Z` are taken and not carried out: Windows has access lists, not
     // mode bits, and no SELinux.
     let args: Vec<OsString> = args.collect();
-    let matches = uucore::clap_localization::handle_clap_result(uu_app(), args)?;
+    let matches = crate::clap_errors::handle_clap_result(uu_app(), args)?;
 
     let mode = None;
     let dirs = matches

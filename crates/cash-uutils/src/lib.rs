@@ -39,6 +39,7 @@
     reason = "uutils code, not written to the workspace's style lints"
 )]
 
+mod clap_errors;
 mod messages;
 
 /// The uutils release the tools came from, which `--version` names as the bundled ones
