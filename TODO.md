@@ -29,7 +29,7 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
-tail, cp, sort, split, bc, awk and diffutils.
+tail, cp, sort, split, bc, awk, diffutils and 7z.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -37,7 +37,6 @@ tail, cp, sort, split, bc, awk and diffutils.
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - 7z: the end-header search and the quadratic kEmptyStream count (8c99eb47b).
    - reedline: an empty prompt indicator's rows (#1338, #1236), Shift+Backspace
      (#1264), Alt-C capitalizing a word (#1280).
    - coreutils 0.13: uucore and the bundled `uu_*` in lockstep; `touch` follows
@@ -545,6 +544,19 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   each change. cash refuses the option ("not supported by cash's diff"); its printers
   are cash's own rewrite, so it would be a printer of GNU's `ifdef.c` shape, with the
   `--line-format` family beside it, rather than a port.
+- **7z: sevenz-rust2 0.25.0 to 0.29.0's fixes not picked** (2026-12-21, read for the
+  #28 upstreams; only the two hang fixes of 8c99eb47b were picked and ported). To
+  compare with cash's own reader, writer and extraction, the first two before the rest,
+  being about safety: (1) extraction on Windows refusing an entry name with a drive
+  prefix past its first part (`a/C:x`, which joins to the current directory of C:), a
+  colon, a trailing dot or space, or a device name (`CON`, `nul.txt`), and an entry
+  whose path passes a link or junction already in the destination (619702eda); (2) the
+  memory limit covering the header's parsed counts of entries, blocks and sub-streams
+  (d181468ae); then the writer storing an encoded header's CRC in its block (9aff1a303,
+  cash's reader already checks it), a failed push restoring the writer's position
+  (576e3f178), and an entry whose data ends before its size or a sub-stream given to an
+  entry without a stream (8ce11e12f, f222e6d19, 0.25.0). Upstream's new API (limits,
+  progress, cancellation, block layout) is not cash's.
 - **Bundled `cut` and `od` write an error ahead of output they made before it**
   (2026-12-21): `cut -c1-3 big nosuch big 2>&1` puts the error at line 198684 of
   200001, `od -c` at 80385; GNU flushes its output before each error. Both hold their

@@ -287,6 +287,35 @@ fn truncated_and_flipped_archives_never_panic() {
     }
 }
 
+/// An archive whose writer stopped before it filled in the start header, which is all
+/// zero, is read from the end header the search finds in its last bytes, every fixture
+/// as it reads whole: a plain header and an encoded one, an encrypted one too. The
+/// search parsed a header at every likely byte of the last mebibyte (sevenz-rust2
+/// 8c99eb47b); now it parses one, and a file that does not end in one is refused.
+#[test]
+fn a_zeroed_start_header_is_found_from_the_end() {
+    for (name, bytes) in FIXTURES {
+        let password = if name == "aes" { "secret" } else { "" };
+        let mut zeroed = bytes.to_vec();
+        zeroed[8..32].fill(0);
+        assert_eq!(
+            contents(&zeroed, password),
+            contents(bytes, password),
+            "{name}"
+        );
+    }
+    let mut cut = fixture!("lzma.7z").to_vec();
+    cut[8..32].fill(0);
+    cut.pop();
+    assert!(
+        opens(&cut).is_err(),
+        "a file that does not end in an end header"
+    );
+    let mut short = fixture!("lzma.7z")[..32].to_vec();
+    short[8..32].fill(0);
+    assert!(opens(&short).is_err(), "nothing after the signature header");
+}
+
 #[test]
 fn an_empty_archive_is_its_start_header() {
     let writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();

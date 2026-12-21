@@ -3866,3 +3866,10 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   compare. Also, a bundled tool's error could pass its own output in a `2>&1` pipe on a
   busy machine: standard error now goes through the same relay as standard output when
   the two are one pipe.
+- **sevenz-rust2's two hang fixes** (picked by the user 2026-12-21): done, with a test
+  that every 7-Zip fixture reads back the same with its start header zeroed. An archive
+  whose start header is zero, as a writer leaves it when it stops early, was searched
+  for its end header a byte at a time over its last mebibyte with a header parse at
+  each likely byte; now the end header is the last `K_HEADER, K_MAIN_STREAMS_INFO` or
+  `K_ENCODED_HEADER, K_PACK_INFO` in the last 512 bytes, one parse (8c99eb47b). The
+  empty streams are counted once, not again at each `kEmptyFile` and `kAnti`.

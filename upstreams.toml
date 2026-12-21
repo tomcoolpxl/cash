@@ -42,7 +42,10 @@ version = "0.23.0"
 # that do not allocate were ported on 2026-10-31; its other fixes (an empty entry between
 # a solid block's files, unread entry data, the writer's short bit vectors, file times
 # past the clock) cash's own reader, writer and extraction already had, now with tests.
-reviewed = "0.24.2"
+# 2026-12-21, to 0.29.0: the user picked the two hang fixes (8c99eb47b: one end-header
+# candidate, empty streams counted once), ported with a test; the fixes not picked are
+# listed in TODO.md to be compared with cash's reader and writer.
+reviewed = "0.29.0"
 
 [[upstream]]
 crate = "crates/cash-uutils"

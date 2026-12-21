@@ -31,6 +31,10 @@ const MAX_MEM_LIMIT_KB: usize = usize::MAX / 1024;
 /// in a block.
 const MAX_BLOCK_CODERS: usize = 64;
 
+/// The window at the end of an archive that the search for an end header reads
+/// (sevenz-rust2 8c99eb47b).
+const END_HEADER_SEARCH_LIMIT: u64 = 512;
+
 /// The bind pair lookups of a block scan all of its streams. 7-Zip accepts at most 64 input
 /// streams in a block.
 const MAX_BLOCK_IN_STREAMS: u64 = 64;
@@ -241,7 +245,7 @@ impl Archive {
             let start_header = Self::read_start_header(reader, start_header_crc)?;
             Self::init_archive(reader, start_header, password, true, 1)
         } else {
-            Self::try_to_locale_end_header(reader, reader_len, password, 1)
+            Self::try_to_locate_end_header(reader, reader_len, password, 1)
         }?;
         archive.version = (version_major, version_minor);
         Ok(archive)
@@ -318,48 +322,51 @@ impl Archive {
         Ok(())
     }
 
-    fn try_to_locale_end_header<R: Read + Seek>(
+    /// Locates the end header of an archive whose start header is zero, as a writer leaves
+    /// it when it stops after the end header and before it fills in the start header.
+    ///
+    /// The end header ends the file with `K_END`, and starts with `K_ENCODED_HEADER,
+    /// K_PACK_INFO` or `K_HEADER, K_MAIN_STREAMS_INFO` within the last
+    /// `END_HEADER_SEARCH_LIMIT` bytes; the last such pair is the one candidate, so the
+    /// work is one header's parse. The search went back a byte at a time over the last
+    /// mebibyte and parsed a header at each candidate (sevenz-rust2 8c99eb47b).
+    fn try_to_locate_end_header<R: Read + Seek>(
         reader: &mut R,
         reader_len: u64,
         password: &Password,
         thread_count: u32,
     ) -> Result<Self, Error> {
-        let search_limit = 1024 * 1024;
-        let prev_data_size = reader.stream_position()? + 20;
-        let size = reader_len;
-        let min_pos = if reader.stream_position()? + search_limit > size {
-            reader.stream_position()?
-        } else {
-            size - search_limit
-        };
-        let mut pos = reader_len - 1;
-        while pos > min_pos {
-            pos -= 1;
+        let not_found = || Error::other("Start header corrupt and unable to guess end header");
 
-            reader.seek(SeekFrom::Start(pos))?;
-            let nid = reader.read_u8()?;
-            if nid == K_ENCODED_HEADER || nid == K_HEADER {
-                // `pos` scans down and can fall below `prev_data_size`; skip such candidates
-                // instead of underflowing the subtraction.
-                let Some(next_header_offset) = pos.checked_sub(prev_data_size) else {
-                    continue;
-                };
-                let start_header = StartHeader {
-                    next_header_offset,
-                    next_header_size: reader_len - pos,
-                    next_header_crc: 0,
-                };
-                let result =
-                    Self::init_archive(reader, start_header, password, false, thread_count)?;
+        let data_len = reader_len
+            .checked_sub(SIGNATURE_HEADER_SIZE)
+            .ok_or_else(not_found)?;
+        let window_len = data_len.min(END_HEADER_SEARCH_LIMIT);
+        let mut window = [0u8; END_HEADER_SEARCH_LIMIT as usize];
+        let window = &mut window[..window_len as usize];
+        reader.seek(SeekFrom::Start(reader_len - window_len))?;
+        reader.read_exact(window)?;
 
-                if !result.files.is_empty() {
-                    return Ok(result);
-                }
-            }
+        if window.last() != Some(&K_END) {
+            return Err(not_found());
         }
-        Err(Error::other(
-            "Start header corrupt and unable to guess end header",
-        ))
+        let start = window
+            .windows(2)
+            .rposition(|pair| {
+                matches!(
+                    (pair[0], pair[1]),
+                    (K_ENCODED_HEADER, K_PACK_INFO) | (K_HEADER, K_MAIN_STREAMS_INFO)
+                )
+            })
+            .ok_or_else(not_found)?;
+
+        let next_header_size = window_len - start as u64;
+        let start_header = StartHeader {
+            next_header_offset: data_len - next_header_size,
+            next_header_size,
+            next_header_crc: 0,
+        };
+        Self::init_archive(reader, start_header, password, false, thread_count)
     }
 
     fn init_archive<R: Read + Seek>(
@@ -573,6 +580,10 @@ impl Archive {
         let mut files: Vec<ArchiveEntry> = try_vec(num_files, ArchiveEntry::default())?;
 
         let mut is_empty_stream: Option<BitSet> = None;
+        // The number of set bits in `is_empty_stream`: counted at each `K_EMPTY_FILE` and
+        // `K_ANTI`, a header that repeated them made a pass over every file for each
+        // (sevenz-rust2 8c99eb47b).
+        let mut num_empty_streams = 0;
         let mut is_empty_file: Option<BitSet> = None;
         let mut is_anti: Option<BitSet> = None;
         loop {
@@ -583,27 +594,25 @@ impl Archive {
             let size = read_variable_u64(header)?;
             match prop_type {
                 K_EMPTY_STREAM => {
-                    is_empty_stream = Some(read_bits(header, num_files)?);
+                    let bits = read_bits(header, num_files)?;
+                    num_empty_streams = bits.len();
+                    is_empty_stream = Some(bits);
                 }
                 K_EMPTY_FILE => {
-                    let n = if let Some(s) = &is_empty_stream {
-                        s.len()
-                    } else {
+                    if is_empty_stream.is_none() {
                         return Err(Error::other(
                             "Header format error: kEmptyStream must appear before kEmptyFile",
                         ));
-                    };
-                    is_empty_file = Some(read_bits(header, n)?);
+                    }
+                    is_empty_file = Some(read_bits(header, num_empty_streams)?);
                 }
                 K_ANTI => {
-                    let n = if let Some(s) = is_empty_stream.as_ref() {
-                        s.len()
-                    } else {
+                    if is_empty_stream.is_none() {
                         return Err(Error::other(
                             "Header format error: kEmptyStream must appear before kEmptyFile",
                         ));
-                    };
-                    is_anti = Some(read_bits(header, n)?);
+                    }
+                    is_anti = Some(read_bits(header, num_empty_streams)?);
                 }
                 K_NAME => {
                     let external = header.read_u8()?;
