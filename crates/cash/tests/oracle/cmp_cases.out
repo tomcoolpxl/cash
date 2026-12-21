@@ -155,6 +155,27 @@ rc=2
 cmp: option requires an argument -- 'i'
 cmp: Try 'cmp --help' for more information.
 rc=2
+== -n smallest, skips largest
+rc=0
+rc=0
+a2 b2 differ: byte 1, line 1
+rc=1
+a2 b2 differ: byte 1, line 1
+rc=1
+== -s by the sizes after the skips
+rc=0
+rc=1
+rc=1
+== -l widths
+ 3 143 130
+12 154 131
+rc=1
+7 154 131
+3 143 130
+ 1 143 130
+10 154 131
+ 3 143 130
+12 154 131
 == --help head
 Usage: cmp [OPTION]... FILE1 [FILE2 [SKIP1 [SKIP2]]]
 Compare two files byte by byte.

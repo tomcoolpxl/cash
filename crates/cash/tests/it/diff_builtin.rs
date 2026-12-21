@@ -163,6 +163,61 @@ fn exit_status_and_bytes_in_a_script() {
     );
 }
 
+/// A junction at `dir/up` back to `dir`, made with `mklink /J`, which needs no rights.
+fn junction_up(dir: &std::path::Path) {
+    let status = Command::new("cmd")
+        .args(["/d", "/c", "mklink", "/J"])
+        .arg(dir.join("up"))
+        .arg(dir)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .expect("run mklink");
+    assert!(status.success(), "mklink /J failed");
+}
+
+/// `diff -r` stops where both sides go round a loop, as GNU does, and says so; where
+/// only one side loops it goes on, as the other side ends the walk. It walked a
+/// junction back to its own directory until the path was too long (uutils diffutils
+/// c0ef1edf).
+#[test]
+fn recursive_diff_stops_at_a_directory_loop() {
+    let dir = Scratch::new("diff-loop");
+    for (name, text) in [("d1", "a\n"), ("d2", "b\n"), ("d3", "a\n")] {
+        std::fs::create_dir(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name).join("f"), text).unwrap();
+    }
+    junction_up(&dir.join("d1"));
+    junction_up(&dir.join("d2"));
+    std::fs::create_dir(dir.join("d3").join("up")).unwrap();
+    std::fs::write(dir.join("d3").join("up").join("f"), "a\n").unwrap();
+    let out = run_in(dir.path(), "diff -r d1 d2; echo \"rc=$?\"");
+    assert_eq!(out.stdout, "diff -r d1/f d2/f\n1c1\n< a\n---\n> b\nrc=2");
+    assert_eq!(
+        out.stderr.trim_end(),
+        "diff: d1/up: recursive directory loop"
+    );
+    let out = run_in(dir.path(), "diff -r d1 d3; echo \"rc=$?\"");
+    assert_eq!(out.stdout, "Only in d1/up: up\nrc=1", "{}", out.stderr);
+}
+
+/// `-E` with a tab size near the largest GNU takes compares at once and rightly: a
+/// line of that many spaces was made for the comparison, and cash aborted on it
+/// (uutils diffutils b02bc865); GNU diff itself takes minutes over it.
+#[test]
+fn ignore_tab_expansion_with_a_huge_tab_size() {
+    let dir = Scratch::new("diff-tabsize");
+    std::fs::write(dir.join("h1"), "a\tb\n").unwrap();
+    std::fs::write(dir.join("h2"), "a b\n").unwrap();
+    std::fs::write(dir.join("h3"), "a\t\tb\n").unwrap();
+    let out = run_in(
+        dir.path(),
+        "t=--tabsize=4611686018427387904; diff -E $t h1 h2 >/dev/null; echo \"rc=$?\"; \
+         diff -E $t h1 h1; echo \"rc=$?\"; diff -E $t h1 h3 >/dev/null; echo \"rc=$?\"; \
+         diff -E --tabsize=8 h1 h1; echo \"rc=$?\"",
+    );
+    assert_eq!(out.stdout, "rc=1\nrc=0\nrc=1\nrc=0", "{}", out.stderr);
+}
+
 /// `help diff` is a page with the Windows notes and diff's own options; `help cmp`
 /// opens the same page.
 #[test]

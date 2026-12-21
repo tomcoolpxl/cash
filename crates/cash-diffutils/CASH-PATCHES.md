@@ -67,6 +67,18 @@ and `cmp_cases.sh`. Every change is listed here.
   `Files a and b are identical` with the labels when given, `-` for standard input,
   `cannot compare '-' to a directory`, and the exit status 0, 1 or 2. Output is
   gathered and written once, after any error, as GNU's buffered stdout orders it.
+  `diff -r` stops where both sides go round a directory loop, a junction back to a
+  directory above, with `recursive directory loop` (upstream `c0ef1edf`). `diff -rN DIR
+  MISSING` walks DIR against an empty one, and `diff -rN MISSING DIR` is refused as
+  GNU refuses it; cash had compared two absent files, equal.
+- `src/ed_diff.rs`: a last line without its newline is compared as if it had one, the
+  script is written, and each such file is named after it with `No newline at end of
+  file` and status 2 (upstream `5a933d7d`); a line of one dot as the last line of an
+  insertion opens no empty insertion after it (`40144c0a`).
+- `src/params.rs`: `--tabsize` above `isize::MAX - 3` is refused, as GNU refuses it
+  (upstream `b02bc865`); for `-E`, `engine::script` compares with a tab size just past
+  the longest line where the given one is larger, which compares the same: upstream
+  wrote its spaces in pieces instead, and GNU takes minutes over a huge one.
 - `src/lib.rs`: `run_diff` and `run_cmp` take the tool's argv and return its status,
   for cash's bundled-command registry; no `std::process::exit` anywhere in the library.
 
@@ -76,7 +88,13 @@ and `cmp_cases.sh`. Every change is listed here.
   prefixes, and GNU's messages with the `Try 'cmp --help' for more information.` line:
   `missing operand after 'cmp'`, `extra operand '3'`, `invalid --ignore-initial value
   'x'`, `invalid --bytes value 'x'`, `options -l and -s are incompatible`.
-- A positional SKIP wins over `-i`, as in GNU cmp 3.12 (upstream had `-i` win).
+- The largest of the skips given counts, `-i` or positional, and the smallest `-n`, as
+  in GNU cmp 3.12 (upstream had the last one win, then a positional SKIP; it took the
+  largest skip itself on 2026-11-23, `a436a395`).
+- `-s` says "differ" at once only where both are regular files whose sizes after the
+  skips differ and the smaller is below `-n`; `-l` sizes its offset column from the
+  smaller of `-n` and those sizes, standard input's too where it is a file (GNU's
+  `cmp.c`; upstream sized it from the files whole, `e2cd0f0`).
 - `k` is accepted as a suffix for 1024, as `K` is (GNU's `xstrtoumax`).
 - A directory is refused as `cmp: d: Is a directory`; Windows would open it and fail
   the read with `Access is denied`.

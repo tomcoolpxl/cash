@@ -100,6 +100,8 @@ pub fn main(args: &[OsString]) -> i32 {
         p: &params,
         out: Vec::new(),
         status: 0,
+        ancestors: Vec::new(),
+        late_warnings: Vec::new(),
     };
     diff.compare_top();
     let mut stdout = std::io::stdout().lock();
@@ -109,6 +111,19 @@ pub fn main(args: &[OsString]) -> i32 {
         }
         eprintln!("diff: write error: {}", error_words(&error));
         return TROUBLE;
+    }
+    // In one write, which nothing else written to the same pipe can come inside.
+    let warnings = diff
+        .late_warnings
+        .iter()
+        .fold(String::new(), |mut text, warning| {
+            text.push_str("diff: ");
+            text.push_str(warning);
+            text.push('\n');
+            text
+        });
+    if !warnings.is_empty() {
+        let _ = std::io::stderr().lock().write_all(warnings.as_bytes());
     }
     diff.status
 }
@@ -127,6 +142,11 @@ struct Diff<'a> {
     p: &'a Params,
     out: Vec<u8>,
     status: i32,
+    /// The pairs of directories being walked, from the top, by identity, to find a
+    /// link back to one of them; a directory missing on purpose (`-N`) has none.
+    ancestors: Vec<[Option<same_file::Handle>; 2]>,
+    /// Warnings written after the output, as GNU writes them after an ed script.
+    late_warnings: Vec<String>,
 }
 
 impl Diff<'_> {
@@ -174,6 +194,21 @@ impl Diff<'_> {
             self.trouble(&format!("{name0}: No such file or directory"));
             self.trouble(&format!("{name1}: No such file or directory"));
             return;
+        }
+        // With -N, a directory and a missing operand are walked as a directory and an
+        // empty one, as GNU walks `diff -rN DIR MISSING`: the missing name was looked
+        // for inside the directory, so the two compared as two absent files, equal.
+        // GNU refuses the other order, `diff -rN MISSING DIR`, as cash now does.
+        match (kind0, kind1) {
+            (Kind::Directory, Kind::Absent) => {
+                self.compare_pair(&name0, kind0, &name1, kind1, false);
+                return;
+            }
+            (Kind::Absent, Kind::Directory) => {
+                self.trouble(&format!("{name1}: Is a directory"));
+                return;
+            }
+            _ => {}
         }
         if kind0 == Kind::Directory && kind1 != Kind::Directory {
             if kind1 == Kind::Stdin {
@@ -276,6 +311,33 @@ impl Diff<'_> {
     /// The entries of `dir0` and `dir1` side by side, in name order; `None` is a
     /// directory that is not there (`-N`).
     fn walk_dirs(&mut self, name0: &str, dir0: Option<&str>, name1: &str, dir1: Option<&str>) {
+        // A link back to a directory being walked is GNU's "recursive directory loop",
+        // when both sides loop: a side that does not ends the walk by itself. `diff -r`
+        // went down a loop until Windows refused the path (uutils diffutils 330ab05f,
+        // c0ef1edf).
+        let handles = [dir0, dir1]
+            .map(|dir| dir.and_then(|d| same_file::Handle::from_path(system_path(d)).ok()));
+        let loops = |side: usize| {
+            handles[side].as_ref().is_none_or(|handle| {
+                self.ancestors
+                    .iter()
+                    .any(|pair| pair[side].as_ref() == Some(handle))
+            })
+        };
+        if loops(0) && loops(1) {
+            if let Some(side) = handles.iter().position(Option::is_some) {
+                let name = if side == 0 { name0 } else { name1 };
+                self.trouble(&format!("{name}: recursive directory loop"));
+                return;
+            }
+        }
+        self.ancestors.push(handles);
+        self.walk_entries(name0, dir0, name1, dir1);
+        self.ancestors.pop();
+    }
+
+    /// The entries of `dir0` and `dir1` side by side, for `walk_dirs`.
+    fn walk_entries(&mut self, name0: &str, dir0: Option<&str>, name1: &str, dir1: Option<&str>) {
         let entries0 = self.entries(dir0);
         let entries1 = self.entries(dir1);
         let (mut i, mut j) = (0, 0);
@@ -395,11 +457,55 @@ impl Diff<'_> {
         }
     }
 
+    /// Two files compared. An ed script cannot say that a last line has no newline, so
+    /// with `-e` such a line is compared as if it had one, and each such file is
+    /// warned about after the script, which is trouble, as GNU diff has it: the script
+    /// was written with status 1 and no warning (uutils diffutils 5a933d7d).
     #[allow(
         clippy::too_many_arguments,
         reason = "the two files, each with its name, presence and bytes"
     )]
     fn compare_files(
+        &mut self,
+        name0: &str,
+        present0: bool,
+        data0: &[u8],
+        name1: &str,
+        present1: bool,
+        data1: &[u8],
+        in_dir: bool,
+    ) {
+        let lacks_newline = |data: &[u8]| !data.is_empty() && !data.ends_with(b"\n");
+        let lacking = [lacks_newline(data0), lacks_newline(data1)];
+        if self.p.format != Format::Ed || lacking == [false, false] {
+            self.compare_contents(name0, present0, data0, name1, present1, data1, in_dir);
+            return;
+        }
+        let terminated = |data: &[u8], lacks: bool| {
+            let mut data = data.to_vec();
+            if lacks {
+                data.push(b'\n');
+            }
+            data
+        };
+        let data0 = terminated(data0, lacking[0]);
+        let data1 = terminated(data1, lacking[1]);
+        self.compare_contents(name0, present0, &data0, name1, present1, &data1, in_dir);
+        for (lacks, name) in lacking.into_iter().zip([name0, name1]) {
+            if lacks {
+                // GNU's message, with the blank line its newline and error()'s make.
+                self.late_warnings
+                    .push(format!("{name}: No newline at end of file\n"));
+                self.status = TROUBLE;
+            }
+        }
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the two files, each with its name, presence and bytes"
+    )]
+    fn compare_contents(
         &mut self,
         name0: &str,
         present0: bool,

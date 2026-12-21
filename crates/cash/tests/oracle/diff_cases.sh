@@ -110,6 +110,15 @@ echo "== conflicting formats"; diff -u -c a b; echo "rc=$?"; diff -y -u a b; ech
 echo "== too many labels"; diff -L a -L b -L c a b; echo "rc=$?"
 echo "== an option needing an argument"; diff -L; echo "rc=$?"; diff --label; echo "rc=$?"; diff --brief=1 a b; echo "rc=$?"
 echo "== -NUM"; diff -1 -u q1 q2 | mask | head -3; diff -u1 q1 q2 | mask | head -3
+printf 'a\nb' > u1; printf 'x\nb' > u2; printf 'a\nb\n' > t1; cp u1 u3
+echo "== -e, no newline at the end"; diff -e u1 u2; echo "rc=$?"; diff -e t1 u1; echo "rc=$?"; diff -e u1 u3; echo "rc=$?"
+printf 'a\nb\n' > p1; printf 'a\n.\nx\n.\nb\n' > p2; printf 'a\nb\n.\n' > p3; printf 'a\nb\n.\n.\n' > p4
+echo "== -e, lines of one dot"; diff -e p1 p2; diff -e p1 p3; diff -e p1 p4
+printf 'a\tb\n' > h1; printf 'a b\n' > h2
+# GNU takes minutes over -E with a tab size near the largest; cash's own test has it.
+echo "== a --tabsize past the largest"; diff --tabsize=4611686018427387904 h1 h2; echo "rc=$?"; diff --tabsize=18446744073709551612 h1 h2; echo "rc=$?"
+mkdir nd; printf 'a\n' > nd/f
+echo "== -rN, a directory and a missing name"; diff -rN nd gone; echo "rc=$?"; diff -rN gone nd; echo "rc=$?"
 echo "== --help head"; diff --help | head -2
 echo "== --version"; diff --version | head -1; diff -v | head -1
 

@@ -62,7 +62,11 @@ revision = "7aa5409c2ed723c7b9768ef4cd10f4176cf78f45"
 # 2026-10-17: the commits since change only CI and a benchmark dependency. 2026-10-30,
 # to c4bd69cb: hunk merging, the context format's `!` marks and `cmp -n 1K` were already
 # as GNU has them in cash's rewrite; `cmp -b`'s padding fix (7d74753c) ported.
-reviewed = "c4bd69cba54794b3474f4bbe33b27b916cd68db3"
+# 2026-12-21, to 6671f1b6: the user's picks, each against GNU in the oracle scripts
+# (CASH-PATCHES.md): cmp's skips, -n, -s and -l widths, diff -r loops, diff -e endings,
+# the --tabsize limit. -i, -I, the largest context, deletions first and the option
+# forms were as GNU has them already; -D/--ifdef is in TODO.md.
+reviewed = "6671f1b6fcd04b804340b5d8429b3076d1712dd6"
 
 [[upstream]]
 crate = "crates/cash-sed"

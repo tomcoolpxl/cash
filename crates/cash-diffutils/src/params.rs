@@ -730,10 +730,14 @@ pub fn parse_params(args: &[OsString]) -> Result<Request, Refusal> {
             }
             "tabsize" => {
                 let text = text.unwrap_or_default();
-                params.tabsize =
-                    text.parse().ok().filter(|&size| size > 0).ok_or_else(|| {
-                        Refusal::Usage(format!("invalid tabsize {}", quote(&text)))
-                    })?;
+                // At most what GNU diff takes, `isize::MAX - 3`: the side-by-side
+                // columns add 3 to it, and a larger one was written out as that many
+                // spaces (uutils diffutils b02bc865).
+                params.tabsize = text
+                    .parse()
+                    .ok()
+                    .filter(|&size| size > 0 && size <= isize::MAX as usize - 3)
+                    .ok_or_else(|| Refusal::Usage(format!("invalid tabsize {}", quote(&text))))?;
             }
             "exclude" => {
                 let text = text.unwrap_or_default();

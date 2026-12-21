@@ -24,18 +24,30 @@ pub fn print(out: &mut Vec<u8>, lines1: &[&[u8]], changes: &[Change], p: &Params
         };
         out.extend_from_slice(format!("{}{letter}\n", number_range(a.first0, a.last0)).as_bytes());
         if a.show_new {
-            for line in &lines1[change.line1..change.line1 + change.inserted] {
+            let inserted = &lines1[change.line1..change.line1 + change.inserted];
+            // Whether the insertion is still open, to be ended by a `.` line.
+            let mut open = true;
+            for (index, line) in inserted.iter().enumerate() {
                 let body = line.strip_suffix(b"\n").unwrap_or(line);
                 if body == b"." {
-                    // A line of one dot would end the insertion: ed's own way around it.
-                    out.extend_from_slice(b"..\n.\ns/.//\na\n");
+                    // A line of one dot would end the insertion: ed's own way around
+                    // it, which ends it, and a new one only if more lines follow, as
+                    // GNU diff writes it; an empty `a` and `.` followed a last dot
+                    // (uutils diffutils 40144c0a).
+                    out.extend_from_slice(b"..\n.\ns/.//\n");
+                    open = index + 1 < inserted.len();
+                    if open {
+                        out.extend_from_slice(b"a\n");
+                    }
                 } else {
                     crate::utils::do_write_line(out, body, p.expand_tabs, p.tabsize)
                         .unwrap_or_default();
                     out.push(b'\n');
                 }
             }
-            out.extend_from_slice(b".\n");
+            if open {
+                out.extend_from_slice(b".\n");
+            }
         }
     }
 }

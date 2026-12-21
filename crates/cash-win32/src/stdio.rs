@@ -32,10 +32,12 @@ use std::os::windows::io::AsRawHandle;
 use std::path::Path;
 use std::sync::atomic::{AtomicPtr, AtomicUsize, Ordering};
 
-use windows_sys::Win32::Foundation::{ERROR_INVALID_HANDLE, HANDLE, INVALID_HANDLE_VALUE};
+use windows_sys::Win32::Foundation::{
+    CompareObjectHandles, ERROR_INVALID_HANDLE, HANDLE, INVALID_HANDLE_VALUE,
+};
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE;
 use windows_sys::Win32::System::Console::{
-    GetConsoleMode, GetStdHandle, STD_OUTPUT_HANDLE, SetStdHandle,
+    GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE, STD_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
 };
 
 use crate::path;
@@ -111,16 +113,17 @@ impl Read for RawStdin {
     }
 }
 
-/// Restores the previous standard-output handle, including while unwinding.
-struct RestoreStdout(HANDLE);
+/// Puts a standard handle back when dropped, including while unwinding: which one, and
+/// the value it had.
+struct RestoreStdHandle(STD_HANDLE, HANDLE);
 
-impl Drop for RestoreStdout {
+impl Drop for RestoreStdHandle {
     fn drop(&mut self) {
         // Nothing useful can be done if this fails, and failing here while already
         // unwinding would lose the original error.
-        // SAFETY: `self.0` is the handle `GetStdHandle` returned before the swap, so
+        // SAFETY: `self.1` is the handle `GetStdHandle` returned before the swap, so
         // putting it back is restoring the value the OS gave us.
-        unsafe { SetStdHandle(STD_OUTPUT_HANDLE, self.0) };
+        unsafe { SetStdHandle(self.0, self.1) };
     }
 }
 
@@ -195,14 +198,14 @@ pub fn with_captured_stdout<T>(body: impl FnOnce() -> T) -> Result<(T, Vec<u8>),
     let saved = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
 
     // SAFETY: `file` is open and outlives the redirection, since it is dropped only
-    // after `RestoreStdout` has put `saved` back. `SetStdHandle` stores the value and
+    // after `RestoreStdHandle` has put `saved` back. `SetStdHandle` stores the value and
     // does not take ownership of it.
     if unsafe { SetStdHandle(STD_OUTPUT_HANDLE, file.as_raw_handle() as HANDLE) } == 0 {
         return Err(CaptureError::NotRun(std::io::Error::last_os_error()));
     }
 
     let value = {
-        let _restore = RestoreStdout(saved);
+        let _restore = RestoreStdHandle(STD_OUTPUT_HANDLE, saved);
         let value = body();
         // Flush inside the guard: buffered bytes must land in the capture file, not in
         // the caller's real standard output after it is restored.
@@ -257,7 +260,7 @@ pub fn with_broken_pipe_ending<T>(body: impl FnOnce() -> T) -> T {
 
     // Whatever is already buffered belongs to the real standard output.
     let _ = std::io::stdout().flush();
-    // SAFETY: `writer` stays open until `RestoreStdout` has put `real` back. `SetStdHandle`
+    // SAFETY: `writer` stays open until `RestoreStdHandle` has put `real` back. `SetStdHandle`
     // stores the value and does not take ownership of it.
     if unsafe { SetStdHandle(STD_OUTPUT_HANDLE, writer.as_raw_handle() as HANDLE) } == 0 {
         return body();
@@ -269,8 +272,23 @@ pub fn with_broken_pipe_ending<T>(body: impl FnOnce() -> T) -> T {
         .name("cash-stdout-relay".into())
         .spawn(move || relay_or_end(reader, real_value as HANDLE));
 
+    // A standard error that is the same pipe, as `2>&1` makes it, goes through the relay
+    // too: written past it, an error came before the output written ahead of it, or
+    // inside one of its lines, once the relay fell behind on a busy machine.
+    // SAFETY: reads the process's standard-handle table and compares two handles.
+    let error = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    // SAFETY: as above; `CompareObjectHandles` only asks whether two handles name one
+    // object.
+    let error_joins = !error.is_null()
+        && error != INVALID_HANDLE_VALUE
+        && unsafe { CompareObjectHandles(error, real) } != 0;
+    // SAFETY: as for standard output, `writer` outlives the guard that puts `error` back.
+    let error_joined = error_joins
+        && unsafe { SetStdHandle(STD_ERROR_HANDLE, writer.as_raw_handle() as HANDLE) } != 0;
+
     let value = {
-        let _restore = RestoreStdout(real);
+        let _restore = RestoreStdHandle(STD_OUTPUT_HANDLE, real);
+        let _restore_error = error_joined.then(|| RestoreStdHandle(STD_ERROR_HANDLE, error));
         let value = body();
         // Flush inside the guard: buffered bytes go through the relay.
         let _ = std::io::stdout().flush();

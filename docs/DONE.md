@@ -3855,3 +3855,14 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   input read ahead, `"\303\251"` was two characters, `-F` was made after `-v FS=`,
   `-F` twice was refused and a bad `-v` was passed over. Also a last paragraph without
   a newline, deep recursion, `%a`, and a printf width past 65535 or `INT_MAX`.
+- **uutils diffutils' fixes after c4bd69cb** (picked by the user 2026-12-21): done, each
+  checked against GNU diffutils 3.12 in the oracle scripts. `cmp` took the last `-n`
+  and skip where GNU takes the smallest `-n` and largest skip, said "differ" from
+  whole sizes under `-s` and sized `-l`'s column from them; `diff -r` went round a
+  junction back to its own directory until the name was too long; `diff -e` wrote a
+  change for a missing last newline, which an ed script cannot make, with no warning
+  and status 1, and an empty insertion after a last line of one dot; `-E` with a huge
+  `--tabsize` aborted on the allocation; and `diff -rN DIR MISSING` found nothing to
+  compare. Also, a bundled tool's error could pass its own output in a `2>&1` pipe on a
+  busy machine: standard error now goes through the same relay as standard output when
+  the two are one pipe.

@@ -29,7 +29,7 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
-tail, cp, sort, split, bc and awk.
+tail, cp, sort, split, bc, awk and diffutils.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -37,8 +37,6 @@ tail, cp, sort, split, bc and awk.
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - diffutils: `cmp -i` and the positional skip (a436a395), `cmp -l` widths, a huge
-     `--tabsize` (b02bc865), `diff -r` loops (330ab05f, c0ef1edf), `diff -e` endings.
    - 7z: the end-header search and the quadratic kEmptyStream count (8c99eb47b).
    - reedline: an empty prompt indicator's rows (#1338, #1236), Shift+Backspace
      (#1264), Alt-C capitalizing a word (#1280).
@@ -542,6 +540,16 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   16965a7f), `--posix` strictness (4d438d13, 53d3df05, 6135bebc, ce791636, e95445c1),
   odd escapes (`\c\\` 606a5848, `\c` at a line end adf2b010, `\d513` dfe6d21e, a digit
   as the `s` delimiter 5b8b9246) and line numbers past 2^64 (3376f227).
+- **diff: upstream added `-D NAME`/`--ifdef=NAME`** (2026-12-21, reviewing uutils
+  diffutils to 6671f1b6: b7c64e2, bfced35): the merged file with `#ifdef NAME` around
+  each change. cash refuses the option ("not supported by cash's diff"); its printers
+  are cash's own rewrite, so it would be a printer of GNU's `ifdef.c` shape, with the
+  `--line-format` family beside it, rather than a port.
+- **Bundled `cut` and `od` write an error ahead of output they made before it**
+  (2026-12-21): `cut -c1-3 big nosuch big 2>&1` puts the error at line 198684 of
+  200001, `od -c` at 80385; GNU flushes its output before each error. Both hold their
+  output in a buffer of their own and flush it at the end; `head`, `tail`, `nl` and
+  `tac` are in order. Seen only with `2>&1`.
 ---
 
 ## Decided, written down so it is not decided twice

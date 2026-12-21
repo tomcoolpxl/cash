@@ -10,7 +10,7 @@ use crate::utils::{format_failure_to_read_input_file, locale_is_posix, quote, sy
 use cash_getopt::{Arg, Getopt, Item, Long, Short};
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, BufWriter, Read, Write};
-use std::{cmp, fs, io};
+use std::{fs, io};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::fs::MetadataExt;
@@ -211,25 +211,30 @@ pub fn parse_params(args: &[OsString]) -> Result<Request, String> {
             "verbose" => params.verbose = true,
             "quiet" => params.quiet = true,
             "bytes" => {
-                params.max_bytes = Some(
-                    parse_size(&text)
-                        .ok_or_else(|| format!("invalid --bytes value {}", quote(&text)))?,
-                );
+                // The smallest `-n` given counts, as in GNU cmp; it was the first.
+                let bytes = parse_size(&text)
+                    .ok_or_else(|| format!("invalid --bytes value {}", quote(&text)))?;
+                params.max_bytes = Some(params.max_bytes.map_or(bytes, |n| n.min(bytes)));
             }
             "ignore-initial" => {
                 let invalid = || format!("invalid --ignore-initial value {}", quote(&text));
-                let (skip_a, skip_b) = match text.split_once(':') {
-                    Some((a, b)) => (
-                        parse_size(a).ok_or_else(invalid)?,
-                        parse_size(b).ok_or_else(invalid)?,
-                    ),
+                match text.split_once(':') {
+                    Some((a, b)) => {
+                        let_skip_be_at_least(
+                            &mut params.skip_a,
+                            parse_size(a).ok_or_else(invalid)?,
+                        );
+                        let_skip_be_at_least(
+                            &mut params.skip_b,
+                            parse_size(b).ok_or_else(invalid)?,
+                        );
+                    }
                     None => {
                         let skip = parse_size(&text).ok_or_else(invalid)?;
-                        (skip, skip)
+                        let_skip_be_at_least(&mut params.skip_a, skip);
+                        let_skip_be_at_least(&mut params.skip_b, skip);
                     }
-                };
-                params.skip_a = Some(skip_a);
-                params.skip_b = Some(skip_b);
+                }
             }
             _ => return Err(format!("unrecognized option '{id}'")),
         }
@@ -247,19 +252,39 @@ pub fn parse_params(args: &[OsString]) -> Result<Request, String> {
         )
     })?;
     params.to = operands.next().unwrap_or_else(|| OsString::from("-"));
-    // A positional SKIP wins over -i, as GNU cmp 3.12 has it.
+    // The larger of -i and a positional SKIP counts, as in GNU cmp (uutils diffutils
+    // a436a395); the positional one won.
     for slot in [&mut params.skip_a, &mut params.skip_b] {
         let Some(word) = operands.next() else {
             break;
         };
         let text = word.to_string_lossy();
         let skip = parse_size(&text).ok_or_else(|| format!("invalid operand {}", quote(&text)))?;
-        *slot = Some(skip);
+        let_skip_be_at_least(slot, skip);
     }
     if let Some(extra) = operands.next() {
         return Err(format!("extra operand {}", quote(&extra.to_string_lossy())));
     }
     Ok(Request::Compare(params))
+}
+
+/// Makes `slot` at least `skip`: of all the skips given for a file, GNU cmp takes the
+/// largest.
+fn let_skip_be_at_least(slot: &mut Option<SkipU64>, skip: SkipU64) {
+    *slot = Some(slot.map_or(skip, |s| s.max(skip)));
+}
+
+/// The size of `path` when it is a regular file, standard input's when it is `-` and
+/// standard input is one, as GNU cmp takes it from `fstat`.
+fn regular_file_size(path: &OsString) -> Option<u64> {
+    let meta = if path == "-" {
+        use std::os::windows::io::AsHandle;
+        let handle = io::stdin().as_handle().try_clone_to_owned().ok()?;
+        fs::File::from(handle).metadata().ok()?
+    } else {
+        fs::metadata(system_path(path)).ok()?
+    };
+    meta.is_file().then(|| meta.file_size())
 }
 
 fn prepare_reader(
@@ -303,29 +328,34 @@ pub fn cmp(params: &Params) -> Result<Cmp, String> {
     let mut from = prepare_reader(&params.from, &params.skip_a, params)?;
     let mut to = prepare_reader(&params.to, &params.skip_b, params)?;
 
-    let mut offset_width = params.max_bytes.unwrap_or(BytesLimitU64::MAX);
+    let bytes = params.max_bytes.unwrap_or(BytesLimitU64::MAX);
+    // What is left of each regular file after its skip, as GNU cmp reckons it.
+    let left_a =
+        regular_file_size(&params.from).map(|size| size.saturating_sub(params.skip_a.unwrap_or(0)));
+    let left_b =
+        regular_file_size(&params.to).map(|size| size.saturating_sub(params.skip_b.unwrap_or(0)));
 
-    if let (Ok(a_meta), Ok(b_meta)) = (
-        fs::metadata(system_path(&params.from)),
-        fs::metadata(system_path(&params.to)),
-    ) {
-        #[cfg(not(target_os = "windows"))]
-        let (a_size, b_size) = (a_meta.len(), b_meta.len());
-
-        #[cfg(target_os = "windows")]
-        let (a_size, b_size) = (a_meta.file_size(), b_meta.file_size());
-
-        // If the files have different sizes, we already know they are not identical. If we have not
-        // been asked to show even the first difference, we can quit early.
-        if params.quiet && a_size != b_size {
+    // Files that differ in what is left of them differ, if more is compared than the
+    // smaller holds; without output to give, that is the answer. The whole sizes were
+    // compared, so `cmp -s a b 1 0` and `cmp -s -n 3` of files that agree there said
+    // they differ.
+    if let (true, Some(a), Some(b)) = (params.quiet, left_a, left_b) {
+        if a != b && a.min(b) < bytes {
             return Ok(Cmp::Different);
         }
-
-        let smaller = cmp::min(a_size, b_size) as BytesLimitU64;
-        offset_width = cmp::min(smaller, offset_width);
     }
 
-    let offset_width = 1 + offset_width.checked_ilog10().unwrap_or(1) as usize;
+    // `-l`'s offset column is as wide as the largest offset it can show: the smallest of
+    // `-n` and what is left of each regular file (uutils diffutils 919194279e). The
+    // skips were not taken off, and a column for 0 was two wide.
+    let byte_number_max = [Some(bytes), left_a, left_b]
+        .into_iter()
+        .flatten()
+        .min()
+        .unwrap_or(bytes);
+    let offset_width = byte_number_max
+        .checked_ilog10()
+        .map_or(1, |log| log as usize + 1);
 
     // Capacity calc: at_byte width + 2 x 3-byte octal numbers + 2 x 4-byte value + 4 spaces
     let mut output = Vec::<u8>::with_capacity(offset_width + 3 * 2 + 4 * 2 + 4);
@@ -336,6 +366,11 @@ pub fn cmp(params: &Params) -> Result<Cmp, String> {
     let mut stdout = BufWriter::new(io::stdout().lock());
     let mut compare = Cmp::Equal;
     loop {
+        // `-n` reached inside a buffer: the bytes after it are not compared. The loop
+        // read on, so `cmp -n 3` of `abcX` and `abcYZ` said "EOF on" the first.
+        if at_byte > bytes {
+            break;
+        }
         // Fill up our buffers.
         let from_buf = from
             .fill_buf()
@@ -771,12 +806,30 @@ mod tests {
                 ..base.clone()
             })
         );
-        // The positional skips win over -i, as in GNU cmp 3.12.
+        // The larger of -i and a positional skip counts, as in GNU cmp 3.12.
         assert_eq!(
             parse(&["-i", "3:4", "foo", "bar", "1", "2"]),
             Ok(Params {
-                skip_a: Some(1),
+                skip_a: Some(3),
+                skip_b: Some(4),
+                ..base.clone()
+            })
+        );
+        assert_eq!(
+            parse(&["-i", "3:1", "foo", "bar", "1", "2"]),
+            Ok(Params {
+                skip_a: Some(3),
                 skip_b: Some(2),
+                ..base.clone()
+            })
+        );
+        // `-i N` is the skip of both; the smallest `-n` counts.
+        assert_eq!(
+            parse(&["-i", "2", "-i", "1:5", "-n", "10", "-n", "3", "foo", "bar"]),
+            Ok(Params {
+                skip_a: Some(2),
+                skip_b: Some(5),
+                max_bytes: Some(3),
                 ..base.clone()
             })
         );
@@ -785,7 +838,7 @@ mod tests {
             Ok(Params {
                 verbose: true,
                 print_bytes: true,
-                max_bytes: Some(6),
+                max_bytes: Some(5),
                 ..base
             })
         );

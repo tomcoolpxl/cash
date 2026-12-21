@@ -127,6 +127,21 @@ fn key<'a>(line: &'a [u8], p: &Params) -> Cow<'a, [u8]> {
     Cow::Owned(key)
 }
 
+/// The options with a smaller tab size that compares the same, where `-E` has one
+/// past every line.
+///
+/// `-E` compares lines with their tabs expanded. A tab stop past the longest line
+/// compares as one just past it, every character keeping a place of its own, and a huge
+/// `--tabsize` made a line of that many spaces, which aborted cash on the allocation
+/// (uutils diffutils b02bc865 refuses only what GNU diff refuses).
+fn clamped_tab_size(lines0: &[&[u8]], lines1: &[&[u8]], p: &Params) -> Option<Params> {
+    let longest = lines0.iter().chain(lines1).map(|line| line.len()).max()?;
+    (p.ignore_tab_expansion && p.tabsize > longest + 1).then(|| Params {
+        tabsize: longest + 1,
+        ..p.clone()
+    })
+}
+
 /// Whether `-B` or `-I` disregards a change made of this line alone.
 fn is_ignorable(line: &[u8], p: &Params) -> bool {
     if p.ignore_blank_lines {
@@ -150,6 +165,8 @@ fn is_ignorable(line: &[u8], p: &Params) -> bool {
 /// every line, as upstream's `diff` crate found it, took minutes and gigabytes.
 #[must_use]
 pub fn script<'a>(lines0: &[&'a [u8]], lines1: &[&'a [u8]], p: &Params) -> Vec<Change> {
+    let clamped = clamped_tab_size(lines0, lines1, p);
+    let p = clamped.as_ref().unwrap_or(p);
     let mut classes: HashMap<Cow<'a, [u8]>, usize> = HashMap::new();
     let mut ids_of = |lines: &[&'a [u8]]| -> Vec<usize> {
         lines

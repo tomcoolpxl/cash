@@ -34,6 +34,11 @@ echo "== missing"; cmp nosuch c1; echo "rc=$?"; cmp c1 nosuch; echo "rc=$?"; cmp
 echo "== directory"; mkdir -p d; cmp d c1; echo "rc=$?"; cmp c1 d; echo "rc=$?"
 echo "== bad usage"; cmp; echo "rc=$?"; cmp --foo c1 c2; echo "rc=$?"; cmp -z c1 c2; echo "rc=$?"; cmp -l -s c1 c2; echo "rc=$?"; cmp -ls c1 c2; echo "rc=$?"
 echo "== bad values"; cmp -i x c1 c2; echo "rc=$?"; cmp -n x c1 c2; echo "rc=$?"; cmp --bytes= c1 c2; echo "rc=$?"; cmp c1 c2 1 2 3; echo "rc=$?"; cmp -i; echo "rc=$?"
+printf 'abcX' > a2; printf 'abcYZ' > b2
+echo "== -n smallest, skips largest"; cmp -n 10 -n 3 a2 b2; echo "rc=$?"; cmp -n 3 -n 10 a2 b2; echo "rc=$?"; cmp -i 1 -i 3:0 a2 b2; echo "rc=$?"; cmp -i 2:3 a2 b2 3 1; echo "rc=$?"
+echo "== -s by the sizes after the skips"; cmp -s -n 3 a2 b2; echo "rc=$?"; cmp -s a2 b2; echo "rc=$?"; cmp -s -i 0:1 a2 b2; echo "rc=$?"
+printf 'abcdefghijkl' > w1; printf 'abXdefghijkY' > w2
+echo "== -l widths"; cmp -l w1 w2; echo "rc=$?"; cmp -l -i 5 w1 w2; cmp -l -n 3 w1 w2; cmp -l w1 w2 2 2; cmp -l - w2 < w1
 echo "== --help head"; cmp --help | head -2
 echo "== --version"; cmp --version | head -1; cmp -v | head -1
 
