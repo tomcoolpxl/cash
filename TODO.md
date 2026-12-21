@@ -28,7 +28,8 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
-entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed.
+entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
+tail, cp, sort and split.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -36,10 +37,6 @@ entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, se
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - coreutils: `tail -n +1 f >> f` (38a1e355d, d661a0f86), `cp -r` stopping after a
-     skipped file (e0e9b79b7), `cp -r src/sub/..` (c8912fef9), `cp -rT` (#16103), `cp`
-     of a drive root (#15700), `: | sort -o out` (22d61c385), `sort -k1r` (cba889357),
-     `split` on a full volume (ba2cd75b0).
    - bc: `-l`'s `e()` and `a()` (8e2dfc29), `while (1)` with `quit` (8dd884df), `1/0;
      quit` (50598e4e), `a[i++] += 5` (2e826dda), `b[i] = (i=2)` (f71c2024), `1^10000000`
      (2d0013cc), `bc -l -l` (6e9f62d9), a rejected `if` running its body (22587a83).

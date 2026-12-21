@@ -175,7 +175,9 @@ fn reader_writer<
             }
         }
         ReadResult::EmptyInput => {
-            // don't output anything
+            // An empty output too, as GNU sort writes one: `: | sort -o out` left an old
+            // `out` as it was (uutils 22d61c385).
+            print_sorted(std::iter::empty::<&Line<'_>>(), settings, output)?;
         }
     }
     Ok(())

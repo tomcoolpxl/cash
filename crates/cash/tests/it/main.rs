@@ -74,6 +74,8 @@ mod console_window;
 mod column_builtin;
 // coolfetch system banner.
 mod coolfetch;
+// Fixes ported from uutils coreutils into cash's `cp` and `sort`, against GNU's.
+mod coreutils_ports;
 // sextant, the shooter drawn with text.
 mod sextant;
 // figlet (D84): fonts found, control files, standard input, the width, -I.

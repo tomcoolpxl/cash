@@ -436,13 +436,14 @@ impl GlobalSettings {
     /// looking at any key. That is only the same comparison when the single
     /// key spans the entire line: `-n -k1.2` sorts on the line's second
     /// character onwards, and `-n -t. -k2` on its second field, neither of
-    /// which the line as a whole stands for. A key of its own `r` also has to
-    /// go the long way, since the shortcut only knows the global one.
+    /// which the line as a whole stands for. A key whose `r` differs from the
+    /// global one also has to go the long way, since the shortcut only knows
+    /// the global one (uutils cba889357).
     fn can_use_whole_line_numeric(&self) -> bool {
         self.mode == SortMode::Numeric && self.selectors.len() == 1 && {
             let selector = &self.selectors[0];
             selector.settings.mode == SortMode::Numeric
-                && !selector.settings.reverse
+                && selector.settings.reverse == self.reverse
                 && selector.from.field == 1
                 && selector.from.char == 1
                 && selector.to.is_none()
@@ -468,6 +469,9 @@ impl GlobalSettings {
                     && !selector.settings.dictionary_order
                     && !selector.settings.ignore_non_printing
                     && !selector.settings.ignore_blanks
+                    // A key whose `r` differs from the global one goes the long way: the
+                    // shortcut knows only the global one (uutils cba889357).
+                    && selector.settings.reverse == self.reverse
             }
     }
 
@@ -487,6 +491,7 @@ impl GlobalSettings {
                     && !selector.settings.dictionary_order
                     && !selector.settings.ignore_non_printing
                     && !selector.settings.ignore_blanks
+                    && selector.settings.reverse == self.reverse
             }
     }
 }

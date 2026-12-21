@@ -3832,3 +3832,9 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   range a backward branch or `D` restarted (`:y;2,+0by` looped forever), `addr,~N` past
   a skipped end, blanks after `y`, and `N` adding a final newline a last line lacked,
   under `sed -i` too. What still differs is under "Found along the way".
+- **coreutils 0.13's fixes for tail, cp, sort and split** (picked by the user 2026-12-21,
+  from the #28 research): done, each case seen wrong in 2.5.6 and checked against GNU's
+  tools. `tail -n +1 f >> f` filled the disk (and `tail -n 5 f >> f`, and a 3 KB file);
+  `cp -R -n` stopped a directory at the first file it left alone; `cp -r src/sub/..`,
+  `cp -rT` and `cp -r` of a drive root put files in the wrong place; `: | sort -o out`
+  left `out`; `sort -k1r` ignored the key's `r`; `split` lost a short write.

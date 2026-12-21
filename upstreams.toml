@@ -48,6 +48,10 @@ reviewed = "0.24.2"
 crate = "crates/cash-uutils"
 name = "coreutils"
 version = "0.12.0"
+# 2026-12-21, from 0.13.0's fixes, picked by the user: tail with its output appended to
+# its input (38a1e355d, d661a0f86); cp going on after a skipped file (e0e9b79b7), a source
+# ending in `..` (c8912fef9), `-T` (00e4261d4), a drive root (b5223da80); sort's empty
+# output (22d61c385) and a key's own `r` (cba889357); split's short writes (ba2cd75b0).
 
 [[upstream]]
 crate = "crates/cash-diffutils"

@@ -467,7 +467,7 @@ fn show_debug(copy_debug: &CopyDebug) -> io::Result<()> {
     Ok(())
 }
 
-static EXIT_ERR: i32 = 1;
+pub(crate) static EXIT_ERR: i32 = 1;
 
 // Argument constants
 mod options {

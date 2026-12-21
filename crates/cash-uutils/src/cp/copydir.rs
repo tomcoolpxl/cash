@@ -15,13 +15,13 @@ use std::convert::identity;
 use std::env;
 use std::fs::{self, exists};
 use std::io;
-use std::path::{Path, PathBuf, StripPrefixError};
+use std::path::{Component, Path, PathBuf, StripPrefixError};
 
 use super::MESSAGES;
 use crate::messages::translate;
 use indicatif::ProgressBar;
 use uucore::display::Quotable;
-use uucore::error::UIoError;
+use uucore::error::{UIoError, set_exit_code};
 use uucore::fs::{
     FileInformation, MissingHandling, ResolveMode, canonicalize, path_ends_with_terminator,
 };
@@ -68,8 +68,10 @@ fn adjust_canonicalization(p: &Path) -> Cow<'_, Path> {
 
 /// Get a descendant path relative to the given parent directory.
 ///
-/// If `root_parent` is `None`, then this just returns the `path`
-/// itself. Otherwise, this function strips the parent prefix from the
+/// If `root_parent` is `None` (the source is a filesystem root), then
+/// this returns the `path` without its drive prefix and root directory,
+/// so that joining it to the target does not discard the target (uutils
+/// b5223da80). Otherwise, this function strips the parent prefix from the
 /// given `path`, leaving only the portion of the path relative to the
 /// parent.
 fn get_local_to_root_parent(
@@ -88,7 +90,10 @@ fn get_local_to_root_parent(
             let path = path.strip_prefix(parent)?;
             Ok(path.to_path_buf())
         }
-        None => Ok(path.to_path_buf()),
+        None => Ok(path
+            .components()
+            .filter(|c| !matches!(c, Component::Prefix(_) | Component::RootDir))
+            .collect()),
     }
 }
 
@@ -103,7 +108,8 @@ struct Context<'a> {
     /// The current working directory at the time of starting the traversal.
     current_dir: PathBuf,
 
-    /// The path to the parent of the source directory, if any.
+    /// The base that entry paths are made relative to: the parent of the source
+    /// directory, or the source directory itself.
     root_parent: Option<PathBuf>,
 
     /// The target path to which the directory will be copied.
@@ -111,22 +117,20 @@ struct Context<'a> {
 
     /// Whether the target is an existing file. Cached to avoid repeated `stat` calls.
     target_is_file: bool,
-
-    /// The source path from which the directory will be copied.
-    root: &'a Path,
 }
 
-// True if the path ends with a dot component (e.g. ".", "./", "dir/.").
-fn ends_with_curdir(path: &Path) -> bool {
+// True if the path ends with a "." or ".." component (e.g. ".", "dir/.", "..", "dir/../").
+fn ends_with_dot_component(path: &Path) -> bool {
     let mut bytes = path.as_os_str().as_encoded_bytes();
     while let [rest @ .., b'/' | b'\\'] = bytes {
         bytes = rest;
     }
-    bytes == b"." || bytes.ends_with(b"/.") || bytes.ends_with(b"\\.")
+    let last = bytes.rsplit(|&b| b == b'/' || b == b'\\').next();
+    matches!(last, Some(b"." | b".."))
 }
 
 impl<'a> Context<'a> {
-    fn new(root: &'a Path, target: &'a Path) -> io::Result<Self> {
+    fn new(root: &'a Path, target: &'a Path, no_target_dir: bool) -> io::Result<Self> {
         let current_dir = if root.is_absolute() {
             PathBuf::new()
         } else {
@@ -134,7 +138,10 @@ impl<'a> Context<'a> {
         };
         let root_path = current_dir.join(root);
         let target_is_file = target.is_file();
-        let root_parent = if target.exists() && !ends_with_curdir(root) {
+        // With `-T` the contents of `root` go into `target` itself, so the paths are
+        // always relative to `root`: stripping its name from each flattened a `dir/dir`
+        // into the target (uutils 00e4261d4).
+        let root_parent = if !no_target_dir && target.exists() && !ends_with_dot_component(root) {
             root_path.parent().map(ToOwned::to_owned)
         } else {
             Some(root_path)
@@ -144,7 +151,6 @@ impl<'a> Context<'a> {
             root_parent,
             target,
             target_is_file,
-            root,
         })
     }
 }
@@ -207,28 +213,18 @@ impl Entry {
         let source = source.as_ref();
         let source_relative = source.to_path_buf();
         let source_absolute = context.current_dir.join(&source_relative);
-        let mut descendant =
+        let descendant =
             get_local_to_root_parent(&source_absolute, context.root_parent.as_deref())?;
-        if no_target_dir {
-            let source_is_dir = source.is_dir();
-            if path_ends_with_terminator(context.target)
-                && source_is_dir
-                && !exists(context.target).is_ok_and(identity)
-            {
-                if let Err(e) = fs::create_dir_all(context.target) {
-                    eprintln!(
-                        "{}",
-                        translate!("cp-error-failed-to-create-directory", "error" => e)
-                    );
-                }
-            } else if let Some(stripped) = context
-                .root
-                .components()
-                .next_back()
-                .and_then(|stripped| descendant.strip_prefix(stripped).ok())
-            {
-                descendant = stripped.to_path_buf();
-            }
+        if no_target_dir
+            && path_ends_with_terminator(context.target)
+            && source.is_dir()
+            && !exists(context.target).is_ok_and(identity)
+            && let Err(e) = fs::create_dir_all(context.target)
+        {
+            eprintln!(
+                "{}",
+                translate!("cp-error-failed-to-create-directory", "error" => e)
+            );
         }
 
         let local_to_target = context.target.join(descendant);
@@ -315,6 +311,14 @@ fn copy_direntry(
             false,
         )
     {
+        // A file left alone by --no-clobber, --update=none or a declined prompt
+        // does not stop the traversal; only a declined prompt is a failure.
+        if let CpError::Skipped(exit_with_error) = err {
+            if exit_with_error {
+                set_exit_code(super::EXIT_ERR);
+            }
+            return Ok(false);
+        }
         if preserve_hard_links {
             if !source_is_symlink {
                 return Err(err);
@@ -408,7 +412,7 @@ pub(crate) fn copy_directory(
             if root
                 .components()
                 .next_back()
-                .is_some_and(|component| matches!(component, std::path::Component::ParentDir))
+                .is_some_and(|component| matches!(component, Component::ParentDir))
             {
                 let dest = target.join(root);
                 build_dir(&dest, false, options, Some(root)).map_err(|err| match err {
@@ -445,7 +449,7 @@ pub(crate) fn copy_directory(
     // Collect some paths here that are invariant during the traversal
     // of the given directory, like the current working directory and
     // the target directory.
-    let context = match Context::new(root, target) {
+    let context = match Context::new(root, target, options.no_target_dir) {
         Ok(c) => c,
         Err(e) => {
             return Err(translate!("cp-error-failed-get-current-dir", "error" => e).into());
@@ -644,4 +648,26 @@ fn build_dir(
 
     builder.create(path)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_local_to_root_parent_without_parent_is_relative() {
+        // Copying a filesystem root (`cp -r / dst`, or `cp -r W:/ dst` on
+        // Windows) has no parent; the result must not be absolute, or
+        // `target.join(..)` would discard the target.
+        let local = get_local_to_root_parent(Path::new("/a/b"), None).unwrap();
+        assert_eq!(local, Path::new("a").join("b"));
+        assert!(local.is_relative());
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_local_to_root_parent_without_parent_drops_drive() {
+        let local = get_local_to_root_parent(Path::new("W:/id.dat"), None).unwrap();
+        assert_eq!(local, Path::new("id.dat"));
+    }
 }
