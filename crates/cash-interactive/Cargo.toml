@@ -17,7 +17,7 @@ bench = false
 [features]
 default = []
 basic = ["dep:crossterm", "completion"]
-completion = []
+completion = ["dep:indexmap"]
 minimal = []
 reedline = [
     "dep:reedline",
@@ -28,6 +28,7 @@ reedline = [
     "dep:serde_json",
     "dep:cash-picker",
     "dep:cash-builtins",
+    "dep:radix_trie",
     "completion",
     "highlighting",
 ]
@@ -41,9 +42,9 @@ bon = { workspace = true }
 cash-parser = { workspace = true }
 cash-core = { workspace = true }
 crossterm = { workspace = true, features = ["serde"], optional = true }
-indexmap = "2.13.0"
+indexmap = { version = "2.13.0", optional = true }
 nu-ansi-term = { workspace = true, optional = true }
-radix_trie = "0.3.0"
+radix_trie = { version = "0.3.0", optional = true }
 reedline = { workspace = true, optional = true }
 cash-picker = { workspace = true, optional = true }
 # The F1 help screen, whose text lives beside the help topics (spec D75).
