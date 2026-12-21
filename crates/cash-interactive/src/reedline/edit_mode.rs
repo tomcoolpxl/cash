@@ -725,6 +725,9 @@ fn translate_input_function_to_reedline_event(
             Some(ReedlineEvent::Edit(vec![EditCommand::SwapGraphemes]))
         }
         InputFunction::UpcaseWord => Some(ReedlineEvent::Edit(vec![EditCommand::UppercaseWord])),
+        InputFunction::CapitalizeWord => {
+            Some(ReedlineEvent::Edit(vec![EditCommand::CapitalizeWord]))
+        }
         InputFunction::Undo => Some(ReedlineEvent::Edit(vec![EditCommand::Undo])),
         InputFunction::ClearScreen => Some(ReedlineEvent::ClearScreen),
         InputFunction::AcceptLine => Some(ReedlineEvent::Enter),
@@ -862,6 +865,9 @@ fn translate_reedline_event_to_action(event: &reedline::ReedlineEvent) -> Option
                 }
                 [reedline::EditCommand::UppercaseWord] => {
                     Some(KeyAction::DoInputFunction(InputFunction::UpcaseWord))
+                }
+                [reedline::EditCommand::CapitalizeWord] => {
+                    Some(KeyAction::DoInputFunction(InputFunction::CapitalizeWord))
                 }
                 [reedline::EditCommand::Undo] => {
                     Some(KeyAction::DoInputFunction(InputFunction::Undo))

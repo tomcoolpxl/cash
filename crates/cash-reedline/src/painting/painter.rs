@@ -404,10 +404,15 @@ impl Painter {
         // Large buffer extra rows computation
         let (extra_rows, extra_rows_after_prompt) = if self.large_buffer {
             let prompt_lines = lines.prompt_lines_with_wrap(screen_width) as usize;
-            let prompt_indicator_lines = lines.prompt_indicator.lines().count();
+            // An empty indicator has no line of its own, but the row it shares with the
+            // prompt's last line and the buffer's first is still there: counted as none,
+            // the view started a row early and every paint scrolled one row up (reedline
+            // #1338).
+            let prompt_indicator_lines = lines.prompt_indicator.lines().count().max(1);
             let before_cursor_lines = lines.before_cursor.lines().count();
+            // Saturating: a terminal of no rows or one could make it 0 - 1 (#1236).
             let total_lines_before =
-                prompt_lines + prompt_indicator_lines + before_cursor_lines - 1;
+                (prompt_lines + prompt_indicator_lines + before_cursor_lines).saturating_sub(1);
             let extra = total_lines_before.saturating_sub(screen_height as usize);
             (extra, extra.saturating_sub(prompt_lines))
         } else {
@@ -2742,18 +2747,42 @@ mod tests {
     fn test_layout_large_buffer_extra_rows() {
         // Screen is 5 lines tall, buffer content exceeds it.
         // prompt_lines_with_wrap(""> ") = 0
-        // prompt_indicator_lines("") = 0
+        // prompt_indicator_lines("") = 1, the row it shares with the prompt
         // before_cursor has 7 lines
-        // total_lines_before = 0 + 0 + 7 - 1 = 6
-        // extra_rows = 6 - 5 = 1
-        // extra_rows_after_prompt = 1 - 0 = 1
+        // total_lines_before = 0 + 1 + 7 - 1 = 7
+        // extra_rows = 7 - 5 = 2
+        // extra_rows_after_prompt = 2 - 0 = 2
         let painter = make_painter(20, 5, true);
         let lines = make_lines("> ", "", "", "l1\nl2\nl3\nl4\nl5\nl6\nl7", "");
         let layout = painter.compute_layout(&lines, None);
 
-        assert_eq!(layout.extra_rows, 1);
-        assert_eq!(layout.extra_rows_after_prompt, 1);
+        assert_eq!(layout.extra_rows, 2);
+        assert_eq!(layout.extra_rows_after_prompt, 2);
         assert_eq!(layout.first_buffer_col, 0); // scrolled, so col 0
+    }
+
+    #[test]
+    fn test_layout_large_buffer_empty_buffer_does_not_underflow() {
+        // A one-line prompt with an empty indicator and an empty buffer once made
+        // every line count in the large-buffer math zero, and 0 + 0 + 0 - 1
+        // underflowed whatever the screen's height (reedline #1236).
+        // `make_painter(.., true)` forces the large-buffer path.
+        let painter = make_painter(120, 24, true);
+        let lines = make_lines("> ", "", "", "", "");
+        let layout = painter.compute_layout(&lines, None);
+
+        assert_eq!(layout.extra_rows, 0);
+        assert_eq!(layout.extra_rows_after_prompt, 0);
+    }
+
+    #[test]
+    fn test_layout_large_buffer_counts_an_indicator_once() {
+        // A non-empty one-line indicator counts its one row, as before (#1338).
+        let painter = make_painter(20, 5, true);
+        let lines = make_lines("", "> ", "", "l1\nl2\nl3\nl4\nl5\nl6\nl7", "");
+        let layout = painter.compute_layout(&lines, None);
+
+        assert_eq!(layout.extra_rows, 2);
     }
 
     #[test]

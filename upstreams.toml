@@ -27,8 +27,10 @@ crate = "crates/cash-reedline"
 name = "reedline"
 version = "0.51.0"
 # 0.52.0 (2026-10-17): its fixes ported; what was not taken, and why, is in the crate's
-# README. 0.52.1 changes only the history file's locking on Android.
-reviewed = "0.52.1"
+# README. 0.52.1 changes only the history file's locking on Android. 2026-12-21, to
+# 0.54.0: the user picked three fixes (#1338 with #1236, #1264, #1280), ported with
+# their tests (README); the rest were not picked.
+reviewed = "0.54.0"
 
 [[upstream]]
 crate = "crates/cash-archive/src/sevenz"

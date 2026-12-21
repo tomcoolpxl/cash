@@ -29,7 +29,7 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
-tail, cp, sort, split, bc, awk, diffutils and 7z.
+tail, cp, sort, split, bc, awk, diffutils, 7z and reedline.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -37,8 +37,6 @@ tail, cp, sort, split, bc, awk, diffutils and 7z.
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - reedline: an empty prompt indicator's rows (#1338, #1236), Shift+Backspace
-     (#1264), Alt-C capitalizing a word (#1280).
    - coreutils 0.13: uucore and the bundled `uu_*` in lockstep; `touch` follows
      `uu_date`'s `parse_datetime`.
 
@@ -557,6 +555,20 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   (576e3f178), and an entry whose data ends before its size or a sub-stream given to an
   entry without a stream (8ce11e12f, f222e6d19, 0.25.0). Upstream's new API (limits,
   progress, cancellation, block layout) is not cash's.
+- **reedline: fixes up to 0.54.0 not picked, to check against cash** (2026-12-21, read
+  for the #28 upstreams; #1338, #1236, #1264 and #1280 were ported). First, being about
+  Windows: #1377 clears the console's virtual terminal input flag on entering raw mode,
+  which a program that exits with it set leaves for the whole console (Enter, Backspace
+  and Ctrl-C then do nothing and Left prints `[D`); whether cash's own console handling
+  already resets it is unchecked. Then the painting fixes (#1241 control characters
+  shown rather than sent, #1295 a wrapped hint clipped to the screen, #1304 and #1320
+  flicker and repaint), #1263 Ctrl-J as a line ending in a pasted batch, and the menu
+  fixes (#1261, #1303, #1331, #1359).
+- **Alt-U, Alt-L and Alt-C act on the whole word; readline acts from the cursor**
+  (2026-12-21, porting reedline #1280): Bash's `upcase-word`, `downcase-word` and
+  `capitalize-word` change the case from the cursor to the end of the word (or of the
+  next one, from a blank), so `hELLO` with the cursor on `E` gives `hEllo` under Alt-C
+  where cash gives `Hello`, and Alt-C at the end of a word changes the next word.
 - **Bundled `cut` and `od` write an error ahead of output they made before it**
   (2026-12-21): `cut -c1-3 big nosuch big 2>&1` puts the error at line 198684 of
   200001, `od -c` at 80385; GNU flushes its output before each error. Both hold their

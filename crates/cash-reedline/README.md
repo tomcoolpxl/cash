@@ -82,6 +82,22 @@ Not taken:
 - The features, the SQLite, Helix and external printer fixes, and refactors that only
   reshape code (paste-after's shape, the prompt height's `- 1`).
 
+## Three fixes up to reedline 0.54.0 (2026-12-21)
+
+Picked by the user from the fixes after 0.52.1, each with upstream's tests:
+
+- **A buffer taller than the screen**: an empty prompt indicator, cash's, counts the
+  row it shares with the prompt's last line, so the view no longer starts a row early
+  and scrolls one row up on every key (#1338); the count saturates where a terminal of
+  no rows or one made it 0 - 1 (#1236).
+- **Shift with a key that is not a character** falls back to the key's binding without
+  Shift where it has none of its own: Shift+Backspace deleted nothing while typing
+  capitals (#1264). Shift+Enter keeps its own binding, a new line.
+- **Alt-C capitalizes the word** under the cursor, the first letter upper case and the
+  rest lower, and moves past it, as Alt-U and Alt-L treat the whole word (#1280); it
+  changed one letter. `bind`'s `capitalize-word` is this command now. readline changes
+  the case from the cursor forward instead (TODO.md).
+
 ## The changes made while it was a patched copy
 
 The tests and comments elsewhere in cash refer to these by number.

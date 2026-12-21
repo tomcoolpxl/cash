@@ -3873,3 +3873,9 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   each likely byte; now the end header is the last `K_HEADER, K_MAIN_STREAMS_INFO` or
   `K_ENCODED_HEADER, K_PACK_INFO` in the last 512 bytes, one parse (8c99eb47b). The
   empty streams are counted once, not again at each `kEmptyFile` and `kAnti`.
+- **reedline's three fixes up to 0.54.0** (picked by the user 2026-12-21): done, with
+  upstream's tests; the crate's README has them. A command line taller than the window
+  scrolled a row up on every key, since cash's empty prompt indicator counted as no
+  row (#1338, with #1236's saturating count); Shift+Backspace and other shifted keys
+  without a binding of their own did nothing (#1264); Alt-C capitalized one letter where
+  it now capitalizes the word, and `bind`'s `capitalize-word` reaches it (#1280).

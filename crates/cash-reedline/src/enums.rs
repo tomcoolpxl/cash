@@ -541,6 +541,10 @@ pub enum EditCommand {
     /// Capitalize the current character
     CapitalizeChar,
 
+    /// Capitalize the current word: upper case its first character and lower case the
+    /// rest (reedline #1280)
+    CapitalizeWord,
+
     /// Switch the case of the current character
     SwitchcaseChar,
 
@@ -805,6 +809,7 @@ impl EditCommand {
             | EditCommand::LowercaseWord
             | EditCommand::SwitchcaseChar
             | EditCommand::CapitalizeChar
+            | EditCommand::CapitalizeWord
             | EditCommand::SwapWords
             | EditCommand::SwapGraphemes
             | EditCommand::CutRightUntil(_)
