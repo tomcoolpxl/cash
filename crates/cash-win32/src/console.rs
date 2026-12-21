@@ -600,7 +600,7 @@ fn make_windowless_console_if_none() -> bool {
 
 /// Whether this process has a console without a window.
 ///
-/// One [`make_windowless_console_if_none`] made, inherited from a cash that made it, or
+/// One [`ensure_for_children`] made, inherited from a cash that made it, or
 /// one a program was started with `CREATE_NO_WINDOW`. Nobody sees it or types in it, so
 /// `/dev/tty` is no terminal there, as it was before cash made one: a `read` from it would
 /// wait for ever where it failed at once. A pseudoconsole (Windows Terminal, VS Code) has
