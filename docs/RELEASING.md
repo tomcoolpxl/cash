@@ -169,7 +169,8 @@ runs Scoop's Excavator action every few hours: `checkver` finds the new release,
 `cash-vX.Y.Z-x86_64-pc-windows-msvc.zip`. The manifest's source is
 [`packaging/scoop/cash.json`](../packaging/scoop/cash.json); a change to its hooks or notes
 is copied to the bucket by hand (`python scripts/sync-bucket.py PATH\to\bucket\cash.json`
-copies every field but the version, url and hash).
+copies every field but the version, url and hash), committed and pushed to the bucket's
+`master` branch: it has no `main`, and a push to one makes a new branch Scoop never reads.
 
 ### 8. winget
 From the installer (`InstallerType: inno`, `Scope: user`), package

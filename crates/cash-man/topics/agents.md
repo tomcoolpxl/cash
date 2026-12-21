@@ -22,7 +22,9 @@ cash in a directory that is not on PATH; `cash --agent-bash` makes one beside an
     "env": { "CLAUDE_CODE_GIT_BASH_PATH":
              "C:\\Users\\me\\scoop\\apps\\cash\\current\\agent\\bash.exe" }
 
-Start Claude Code again after the change. Its commands then run as `bash.exe -c` login
+The Claude desktop app reads the same file, but a `CLAUDE_CODE_GIT_BASH_PATH` already in
+Windows' environment wins over it, so leave it out of there. Start Claude Code (or the
+app) again after the change. Its commands then run as `bash.exe -c` login
 shells: `~/.bash_profile` or `~/.profile` is read, so keep anything that prints or waits
 for a key out of them, or behind `[[ $- == *i* ]]`.
 
