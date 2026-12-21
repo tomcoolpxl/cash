@@ -210,6 +210,26 @@ fn environment_lines(get: impl Fn(&str) -> Option<String>) -> Vec<String> {
     lines
 }
 
+/// Whether the locale's charset is UTF-8, as the first of `LC_ALL`, `LC_CTYPE` and `LANG`
+/// that is set says. With none set it is: cash's default is `C.UTF-8`. `C`, `POSIX` and
+/// any other charset are a byte a character, as Bash counts them there.
+pub(crate) fn charset_is_utf8<SE: cash_core::ShellExtensions>(
+    shell: &cash_core::Shell<SE>,
+) -> bool {
+    for name in ["LC_ALL", "LC_CTYPE", "LANG"] {
+        if let Some(value) = shell
+            .env()
+            .get(name)
+            .map(|(_, var)| var.value().to_cow_str(shell).into_owned())
+            .filter(|v| !v.is_empty())
+        {
+            let upper = value.to_ascii_uppercase();
+            return upper.contains("UTF-8") || upper.contains("UTF8");
+        }
+    }
+    true
+}
+
 /// A Windows locale name as a POSIX one: `en-US` is `en_US`, `sr-Latn-RS` is `sr_RS`
 /// (the script is dropped), `en` alone stays `en`.
 fn posix_name(windows: &str) -> String {

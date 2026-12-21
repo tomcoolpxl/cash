@@ -572,6 +572,10 @@ struct InputReader {
     console: Option<cash_win32::conin::Terminal>,
     /// Bytes from a malformed UTF-8 sequence, still owed to the caller one at a time.
     pending: VecDeque<char>,
+    /// How many bytes of input the last character given was: its UTF-8 length, or 1 for
+    /// a byte of a malformed sequence (`pending`), for `-n` and `-N` in a locale of a
+    /// byte a character.
+    last_width: usize,
     /// Whether control bytes should have terminal meanings instead of being data.
     input_is_terminal: bool,
     /// Whether the input is a file on a disk, read a block at a time, what was read ahead
@@ -633,6 +637,7 @@ impl InputReader {
             input: std::io::BufReader::with_capacity(capacity, PolledInput { input, deadline }),
             console: None,
             pending: VecDeque::new(),
+            last_width: 1,
             input_is_terminal,
             reads_ahead,
         }
@@ -660,17 +665,24 @@ impl InputReader {
         let ch = loop {
             if let Some(console) = &mut self.console {
                 match console.next(self.input.get_ref().deadline)? {
-                    Some(ch) => break ch,
+                    Some(ch) => {
+                        self.last_width = ch.len_utf8();
+                        break ch;
+                    }
                     None => return Ok(InputEvent::Timeout),
                 }
             }
 
             if let Some(ch) = self.pending.pop_front() {
+                self.last_width = 1;
                 break ch;
             }
 
             match self.input.read_char_raw() {
-                Ok(Some(ch)) => break ch,
+                Ok(Some(ch)) => {
+                    self.last_width = ch.len_utf8();
+                    break ch;
+                }
                 Ok(None) => return Ok(InputEvent::Eof),
                 Err(e) => {
                     // Hand back the bytes it consumed, one at a time; the byte that broke
@@ -818,6 +830,12 @@ struct LineReaderConfig {
     delimiter: Option<char>,
     /// Maximum characters to read (for -n or -N).
     char_limit: Option<usize>,
+    /// Whether the limit counts bytes, as Bash's does in a locale of a byte a character
+    /// (`LC_ALL=C`): Claude Code's Bash tool sends each command as its length in bytes and
+    /// reads it with `LC_ALL=C read -r -N`, so counted in characters a command with an
+    /// `é` in it read on into what came next. A character the limit falls inside is read
+    /// whole, as a `String` cannot hold half of one; Bash would leave its other bytes.
+    counts_bytes: bool,
     /// Whether to process backslash escapes (false for -r mode).
     process_escapes: bool,
 }
@@ -895,7 +913,11 @@ fn read_line_with_reader(
                         // as escaped for the splitting by IFS.
                         line.push(ESCAPED);
                         line.push(ch);
-                        *output_chars += 1;
+                        *output_chars += if config.counts_bytes {
+                            reader.last_width
+                        } else {
+                            1
+                        };
 
                         // Check character limit (based on output length).
                         if let Some(limit) = config.char_limit
@@ -941,7 +963,11 @@ fn read_line_with_reader(
                     line.push(ESCAPED);
                 }
                 line.push(ch);
-                *output_chars += 1;
+                *output_chars += if config.counts_bytes {
+                    reader.last_width
+                } else {
+                    1
+                };
 
                 // Check character limit (based on output length).
                 if let Some(limit) = config.char_limit
@@ -1437,6 +1463,7 @@ impl ReadCommand {
         let config = LineReaderConfig {
             delimiter,
             char_limit,
+            counts_bytes: !crate::locale::charset_is_utf8(shell),
             process_escapes: !self.raw_mode,
         };
 
@@ -1671,11 +1698,13 @@ mod tests {
         let cooked = LineReaderConfig {
             delimiter: Some(DEFAULT_DELIMITER),
             char_limit: None,
+            counts_bytes: false,
             process_escapes: true,
         };
         let raw = LineReaderConfig {
             delimiter: Some(DEFAULT_DELIMITER),
             char_limit: None,
+            counts_bytes: false,
             process_escapes: false,
         };
 

@@ -632,25 +632,6 @@ fn human(bytes: u64) -> String {
     }
 }
 
-/// Whether the locale's charset is UTF-8, as `LC_ALL`, `LC_CTYPE` and `LANG` say.
-fn utf8_locale<SE: cash_core::ShellExtensions>(
-    context: &cash_core::ExecutionContext<'_, SE>,
-) -> bool {
-    for name in ["LC_ALL", "LC_CTYPE", "LANG"] {
-        if let Some(value) = context
-            .shell
-            .env()
-            .get(name)
-            .map(|(_, var)| var.value().to_cow_str(context.shell).into_owned())
-            .filter(|v| !v.is_empty())
-        {
-            let upper = value.to_ascii_uppercase();
-            return upper.contains("UTF-8") || upper.contains("UTF8");
-        }
-    }
-    true
-}
-
 /// A member's time for `std`.
 fn system_time(time: Timestamp) -> Option<std::time::SystemTime> {
     time.system_time()
@@ -734,7 +715,7 @@ fn run<SE: cash_core::ShellExtensions>(
         context,
         status: 0,
         zone: cash_core::timefmt::zone_of_shell(context.shell),
-        utf8: utf8_locale(context),
+        utf8: crate::locale::charset_is_utf8(context.shell),
         transforms,
         removed: [HashSet::new(), HashSet::new()],
         ugs_width: 19,
