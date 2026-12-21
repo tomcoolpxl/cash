@@ -47,10 +47,11 @@ pub struct ReverseChunks<'a> {
 
 impl<'a> ReverseChunks<'a> {
     /// cash: a seek that fails is an error, where uutils panicked, and the chunks run
-    /// from where the file stands, as they did on Unix alone.
-    pub fn new(file: &'a mut File) -> std::io::Result<Self> {
+    /// from where the file stands, as they did on Unix alone. They run back from `end`,
+    /// the position taken for the end of the file (uutils 38a1e355d).
+    pub fn new(file: &'a mut File, end: SeekFrom) -> std::io::Result<Self> {
         let current = file.stream_position()?;
-        let size = file.seek(SeekFrom::End(0))?.saturating_sub(current);
+        let size = file.seek(end)?.saturating_sub(current);
         let max_blocks_to_read = size.div_ceil(BLOCK_SIZE) as usize;
         let block_idx = 0;
         Ok(ReverseChunks {

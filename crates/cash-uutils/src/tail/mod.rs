@@ -38,6 +38,7 @@ use std::io::{self, BufReader, BufWriter, ErrorKind, Read, Seek, SeekFrom, Write
 use std::path::Path;
 use uucore::display::Quotable;
 use uucore::error::{FromIo, UResult, USimpleError, set_exit_code};
+use uucore::fs::FileInformation;
 
 use uucore::{show, show_error};
 
@@ -169,18 +170,26 @@ fn tail_file(
             Ok(mut file) => {
                 let st = file.metadata()?;
                 let blksize_limit = uucore::fs::sane_blksize::sane_blksize_from_metadata(&st);
+                // Output to this very file (`tail f >> f`) ends where the file ended when
+                // it was opened: read on to its moving end, tail copied its own output
+                // back until the disk was full (uutils 38a1e355d).
+                let end = (st.is_file() && is_stdout(&file)).then_some(st.len());
                 header_printer.print_input(input);
-                let mut reader;
                 if !settings.presume_input_pipe
                     && file.is_seekable(if input.is_stdin() { offset } else { 0 })
                     && (!st.is_file() || st.len() > blksize_limit)
                 {
-                    bounded_tail(&mut file, settings)?;
-                    reader = BufReader::new(file);
+                    bounded_tail(&mut file, settings, end)?;
                 } else {
-                    reader = BufReader::new(file);
-                    unbounded_tail(&mut reader, settings)?;
+                    let remaining = match end {
+                        Some(end) => end.saturating_sub(file.stream_position()?),
+                        None => u64::MAX,
+                    };
+                    // Dropping this reader loses nothing: unbounded_tail reads to the
+                    // end or not at all.
+                    unbounded_tail(&mut BufReader::new((&file).take(remaining)), settings)?;
                 }
+                let reader = BufReader::new(file);
                 if input.is_tailable() {
                     observer.add_path(
                         path,
@@ -208,6 +217,31 @@ fn tail_file(
     }
 
     Ok(())
+}
+
+/// Whether `file` is the file standard output writes to.
+fn is_stdout(file: &impl std::os::windows::io::AsRawHandle) -> bool {
+    matches!(
+        (FileInformation::from_file(file), FileInformation::from_file(&stdout())),
+        (Ok(input), Ok(output)) if input == output
+    )
+}
+
+/// How much of standard input to read: all of it, unless it is the file standard output
+/// writes to (`tail < f >> f`), which ends where it ended when tail started (uutils
+/// d661a0f86). A duplicate of the handle shares its position, and closing it leaves
+/// standard input open.
+fn stdin_limit() -> u64 {
+    use std::os::windows::io::AsHandle;
+    if let Ok(file) = stdin().as_handle().try_clone_to_owned().map(File::from)
+        && let Ok(st) = file.metadata()
+        && st.is_file()
+        && is_stdout(&file)
+        && let Ok(pos) = (&file).stream_position()
+    {
+        return st.len().saturating_sub(pos);
+    }
+    u64::MAX
 }
 
 fn tail_stdin(
@@ -241,6 +275,8 @@ fn tail_stdin(
         )?;
     } else {
         // pipe
+        // Taken before the header, which may be appended to standard input.
+        let limit = stdin_limit();
         header_printer.print_input(input);
         if paths::stdin_is_bad_fd() {
             set_exit_code(1);
@@ -255,7 +291,7 @@ fn tail_stdin(
                 );
             }
         } else {
-            let mut reader = BufReader::new(stdin());
+            let mut reader = BufReader::new(stdin().take(limit));
             unbounded_tail(&mut reader, settings)?;
         }
     }
@@ -349,20 +385,25 @@ fn forwards_thru_file(
 }
 
 /// Iterate over bytes in the file, in reverse, until we find the
-/// `num_delimiters` instance of `delimiter`. The `file` is left seek'd to the
-/// position just after that delimiter.
+/// `num_delimiters` instance of `delimiter`, starting from `end`. The `file` is left
+/// seek'd to the position just after that delimiter.
 ///
 /// cash: a seek or a read that fails is an error, where uutils panicked.
-fn backwards_thru_file(file: &mut File, num_delimiters: u64, delimiter: u8) -> io::Result<()> {
+fn backwards_thru_file(
+    file: &mut File,
+    num_delimiters: u64,
+    delimiter: u8,
+    end: SeekFrom,
+) -> io::Result<()> {
     if num_delimiters == 0 {
-        file.seek(SeekFrom::End(0))?;
+        file.seek(end)?;
         return Ok(());
     }
     // This variable counts the number of delimiters found in the file
     // so far (reading from the end of the file toward the beginning).
     let mut counter = 0;
     let mut first_slice = true;
-    for slice in ReverseChunks::new(file)? {
+    for slice in ReverseChunks::new(file, end)? {
         let slice = slice?;
         // Iterate over each byte in the slice in reverse order.
         let mut iter = memrchr_iter(delimiter, &slice);
@@ -401,29 +442,35 @@ fn backwards_thru_file(file: &mut File, num_delimiters: u64, delimiter: u8) -> i
 /// end of the file, and then read the file "backwards" in blocks of size
 /// `BLOCK_SIZE` until we find the location of the first line/byte. This ends up
 /// being a nice performance win for very large files.
-fn bounded_tail(file: &mut File, settings: &Settings) -> UResult<()> {
+///
+/// If `end` is given, nothing at or beyond that offset is printed (uutils 38a1e355d).
+fn bounded_tail(file: &mut File, settings: &Settings, end: Option<u64>) -> UResult<()> {
     debug_assert!(!settings.presume_input_pipe);
     let mut limit = None;
+    // Counting from the end starts at `end`: tail's own output, such as the header, may
+    // already have been appended beyond it.
+    let eof = end.map_or(SeekFrom::End(0), SeekFrom::Start);
 
     // Find the position in the file to start printing from.
     // cash: a seek or a read that fails is an error, where uutils panicked.
     match &settings.mode {
         FilterMode::Lines(Signum::Negative(count), delimiter) => {
-            backwards_thru_file(file, *count, *delimiter)?;
+            backwards_thru_file(file, *count, *delimiter, eof)?;
         }
         FilterMode::Lines(Signum::Positive(count), delimiter) if count > &1 => {
             let i = forwards_thru_file(file, *count - 1, *delimiter)?;
             file.seek(SeekFrom::Start(i as u64))?;
         }
         FilterMode::Lines(Signum::MinusZero, _) | FilterMode::Bytes(Signum::MinusZero) => {
-            file.seek(SeekFrom::End(0))?;
+            file.seek(eof)?;
         }
         FilterMode::Bytes(Signum::Negative(count)) => {
             // cash: a count past what a seek takes is the whole file, where uutils' cast
             // wrapped it round to a seek past the end.
-            let from_end = i64::try_from(*count)
-                .ok()
-                .map(|count| file.seek(SeekFrom::End(-count)));
+            let from_end = i64::try_from(*count).ok().map(|count| {
+                file.seek(eof)
+                    .and_then(|_| file.seek(SeekFrom::Current(-count)))
+            });
             if !matches!(from_end, Some(Ok(_))) {
                 file.seek(SeekFrom::Start(0))?;
             }
@@ -436,9 +483,14 @@ fn bounded_tail(file: &mut File, settings: &Settings) -> UResult<()> {
             // underlying `lseek` fail with `EINVAL`; treat that like a start
             // beyond the end of the file and produce no output.
             file.seek(SeekFrom::Start(*count - 1))
-                .or_else(|_| file.seek(SeekFrom::End(0)))?;
+                .or_else(|_| file.seek(eof))?;
         }
         _ => {}
+    }
+
+    if let Some(end) = end {
+        let remaining = end.saturating_sub(file.stream_position()?);
+        limit = Some(limit.map_or(remaining, |limit| limit.min(remaining)));
     }
 
     print_target_section(file, limit)?;
@@ -531,7 +583,7 @@ fn print_target_section<R: Read>(file: &mut R, limit: Option<u64>) -> UResult<()
 mod tests {
 
     use crate::tail::{backwards_thru_file, forwards_thru_file};
-    use std::io::{Cursor, Seek, Write};
+    use std::io::{Cursor, Seek, SeekFrom, Write};
 
     #[test]
     fn backwards_thru_file_finds_the_lines_of_a_file_of_whole_blocks() {
@@ -551,7 +603,7 @@ mod tests {
             let size = file.stream_position().unwrap();
             assert_eq!(size, lines * 16);
             file.rewind().unwrap();
-            backwards_thru_file(&mut file, wanted, b'\n').unwrap();
+            backwards_thru_file(&mut file, wanted, b'\n', SeekFrom::End(0)).unwrap();
             let at = file.stream_position().unwrap();
             assert_eq!(
                 at,

@@ -98,3 +98,34 @@ fn tail_follow_ends_once_the_reader_of_its_output_has_gone() {
         );
     }
 }
+
+#[test]
+fn tail_appended_to_its_own_input_stops_where_the_file_ended() {
+    // `tail -n +1 f >> f` read on to an end its own output kept moving, and filled the
+    // disk: 79 KB grew to 600 MB in a second. `tail -n 5 f >> f` and a file of 3 KB did
+    // too, where GNU tail stops at the end the file had (uutils 38a1e355d, d661a0f86).
+    // `timeout` ends a run that does not stop before it writes much.
+    let dir = tempfile::tempdir().unwrap();
+    for (lines, script, grown) in [
+        (5000, "tail -n +1 f >> f", 5000 * 16),
+        (5000, "tail -c +1 f >> f", 5000 * 16),
+        (5000, "tail -n 5 f >> f", 5 * 16),
+        (5000, "tail -n +1 < f >> f", 5000 * 16),
+        (200, "tail -n +1 f >> f", 200 * 16),
+        (200, "tail -n 5 f >> f", 5 * 16),
+        // The header is not counted: it went in past the end.
+        (200, "tail -v -n 1 f >> f", "==> f <==\n".len() + 16),
+    ] {
+        let file = dir.path().join("f");
+        std::fs::write(&file, lines_text(lines)).unwrap();
+        let out = run_in(dir.path(), &format!("timeout 3 {script}; echo $?"));
+        let size = std::fs::metadata(&file).unwrap().len();
+        let want = u64::from(lines) * 16 + grown as u64;
+        assert_eq!(
+            (out.stdout.as_str(), size),
+            ("0", want),
+            "{script} on {lines} lines: {}",
+            out.stderr
+        );
+    }
+}
