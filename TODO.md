@@ -455,16 +455,14 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
 
 ## Found along the way
 
-- **`bash` typed in cash starts WSL** (2026-12-21, the user asked what `bash` runs in
-  cash): `type -a bash` finds `C:\WINDOWS\system32\bash.exe` and the WindowsApps one,
-  both WSL's, which start a Linux distribution; `current\agent\bash.exe` is kept off
-  PATH. A script that runs `bash script.sh` gets WSL too. Whether `bash` in cash should
-  be cash itself, and how, is the user's call.
-- **`cmd //c` opens an interactive cmd under cash** (2026-12-21, cash as Claude Code's
-  Bash): agents write Git Bash's `cmd //c echo hi`, where MSYS turns `//c` into `/c`;
-  cash passes `//c` as written, cmd does not know it and waits at its prompt (in Claude's
-  tool, until the timeout). `cmd /c` works. Whether cash should rewrite this one
-  spelling, or `cash help agents` say so, is the user's call.
+- **Test runs opened windows once, and not again** (2026-12-21): the user saw windows
+  come and go while the `it` tests and cash-win32's ran, each test alone, under a
+  watcher of new visible windows (the bisect of that day): about 50 windows from the
+  install hint, installer and `cdh` tests among others. Run again the same way, alone
+  and whole, twice, every test opened none, and so did 90 idle seconds. Not found: what
+  made them, a test or something else on the machine at that time. The watcher
+  (EnumWindows every 10 ms) now also names the processes started in the 3 s before each
+  window; the next sighting should say whose it is.
 - **The bash3boilerplate corpus case fails locally, not in CI** (2026-12-21, 2.6.0 the
   same): its templater runs `sed -e "s#\${VAR}#${!VAR}#g"` for every exported variable,
   and here five end in a backslash (`AMDRMSDKPATH`, `SBT_HOME`, `VBOX_MSI_INSTALL_PATH`,

@@ -563,7 +563,8 @@ fn windows_program_args<S: AsRef<OsStr>>(
     args: &[S],
 ) -> Vec<OsString> {
     let converts = unix_paths && !target.is_some_and(reads_unix_paths);
-    args.iter()
+    let mut args: Vec<OsString> = args
+        .iter()
         .map(|arg| {
             let arg = arg.as_ref();
             converts
@@ -571,7 +572,11 @@ fn windows_program_args<S: AsRef<OsStr>>(
                 .flatten()
                 .map_or_else(|| arg.to_owned(), OsString::from)
         })
-        .collect()
+        .collect();
+    if target.is_some_and(cash_win32::cmd::is_cmd) {
+        cash_win32::cmd::switches_as_written_for_git_bash(&mut args);
+    }
+    args
 }
 
 /// A variable's value as a child gets it (D82): under `unixpaths`, `HOME`, `PWD` and

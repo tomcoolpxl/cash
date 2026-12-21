@@ -3915,3 +3915,18 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   on keys nobody can type. `help agents` says so. Every start already went through
   `cash_win32::spawn::prepare`, where this is done; clippy's `disallowed-methods` now
   holds cash's own code to that (`clippy.toml`), tests and xtask excepted.
+- **`type -a bash` lists cash first** (2026-12-21, the user asked what `bash` runs in
+  cash and picked "cash itself"): `bash`, `sh` and `cash` already ran cash, by every
+  route, but `type -a bash` and `which -a bash` listed only the `bash.exe` files on
+  PATH, WSL's, and `hash bash` stored WSL's, so `type bash` then named it. The search
+  of PATH for every location now begins with cash for those names, as running them
+  does, and lists another path to the same file once.
+- **`cmd //c` runs its command** (2026-12-21, the user's pick):
+  agents write Git Bash's `cmd //c echo hi`, where MSYS hands `//c` over as `/c`; cash
+  passed `//c` as written and cmd, which has no `//c`, waited at its prompt until the
+  tool gave up. Windows' own cmd (not another program called `cmd.exe`) now gets its
+  switches up to `/c` or `/k` with one slash, and the command after them as written,
+  whether the shell starts it or `env`, `timeout`, `nohup`, `xargs` or `find -exec`.
+  Found on the way: `timeout 5 C:/Windows/System32/cmd.exe /c …` failed with "The
+  system cannot find the path specified", as cmd reads a `/` in its own path as a
+  switch; `env` and `timeout` now name cmd in Windows' spelling, as the shell does.

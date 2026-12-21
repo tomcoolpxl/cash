@@ -67,6 +67,39 @@ fn exec_runs_cash_for_bash_and_sh_and_passes_its_a_name() {
 }
 
 #[test]
+fn type_a_lists_cash_first_for_bash_and_sh_as_it_runs_them() {
+    // `type -a bash` listed only the `bash.exe` files on PATH, WSL's on Windows, while
+    // `bash` ran cash: the list now begins with what runs.
+    // `hash bash` stored WSL's too, and `type bash` then named it.
+    let out = run(r#"own=$(type -P bash)
+        for n in bash sh; do first=$(type -a -P "$n" | head -n 1); [ "$first" = "$own" ] && echo "$n first"; done
+        [ "$(type -a -P bash | grep -cxF "$own")" = 1 ] && echo once
+        hash bash; [ "$(hash -t bash)" = "$own" ] && echo hashed"#);
+    assert_eq!(
+        out.stdout, "bash first\nsh first\nonce\nhashed",
+        "{}",
+        out.stderr
+    );
+}
+
+#[test]
+fn cmd_takes_git_bash_s_double_slash_switches() {
+    // Agents write Git Bash's `cmd //c`, which MSYS hands cmd as `/c`; cmd has no `//c`
+    // and waited at its prompt. Only the switches before the command change, and the
+    // tools that start a command do it too. A cmd that waits fails on stdin's end.
+    let out = run(r#"exec < /dev/null
+        cmd //c echo hi; cmd //d //c "echo //x"; cmd.exe //C echo up
+        env cmd //c echo env; timeout 20 cmd //c echo timeout
+        c=$(type -P cmd); timeout 20 "$c" //c echo path"#);
+    assert_eq!(
+        out.stdout.replace("\r\n", "\n"),
+        "hi\n//x\nup\nenv\ntimeout\npath",
+        "{}",
+        out.stderr
+    );
+}
+
+#[test]
 fn the_name_reaches_no_other_program() {
     let out = run(
         r#"bash -c 'echo "${CASH_ARGV0-unset}"; cmd /c "set CASH_ARGV0" >nul 2>&1 || echo gone'"#,

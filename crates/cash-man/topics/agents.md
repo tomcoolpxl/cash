@@ -95,6 +95,10 @@ the program gets the path as written:
     python report.py /c/me/data.csv     # python cannot open it
     python report.py C:/me/data.csv     # works
 
+One spelling written for Git Bash is taken as it means there: `cmd //c echo hi`. Windows'
+own cmd gets its switches up to `/c` or `/k` with one slash, as MSYS hands them over;
+cmd has no `//c`, and would wait at its prompt. The command after them goes as written.
+
 `winpath -w PATH` converts a path to backslashes on purpose, for a tool that needs them.
 `shopt -s unixpaths` makes cash spell and hand over paths as Git Bash does, for a script
 written for it (`cash help paths`).

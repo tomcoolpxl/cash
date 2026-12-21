@@ -407,6 +407,22 @@ fn cash_for_scripts(argv: Vec<OsString>) -> Vec<OsString> {
         return argv;
     };
     match cash_win32::resolve::resolve(&program, &path, &pathext, &cwd) {
+        // `env cmd //c …` and `timeout 5 cmd //c …`, as written for Git Bash: cmd as the
+        // shell starts it itself. Its switches with one slash; and named by its path in
+        // Windows' spelling, as cmd reads a `/` in its own path as a switch, so
+        // `timeout 5 C:/Windows/System32/cmd.exe /c …` found no path.
+        Some(cash_win32::resolve::Dispatch::Native(target)) if cash_win32::cmd::is_cmd(&target) => {
+            let mut args = operand.args;
+            if let Some(slot) = args.get_mut(operand.index)
+                && slot.to_string_lossy().contains(['/', '\\'])
+            {
+                *slot = cash_win32::path::to_backslash(&target).into();
+            }
+            if let Some(rest) = args.get_mut(operand.index + 1..) {
+                cash_win32::cmd::switches_as_written_for_git_bash(rest);
+            }
+            return args;
+        }
         // A program named `/c/x`, which `CreateProcess` cannot read, by the path it names.
         Some(cash_win32::resolve::Dispatch::Native(target))
             if cash_win32::path::unix_drive_spelling(&program).is_some() =>

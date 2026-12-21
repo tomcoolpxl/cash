@@ -14,6 +14,10 @@ pub struct ExecutablePathSearch<PI, N> {
     filename: N,
     /// The shell's `PATHEXT`.
     extensions: Vec<String>,
+    /// cash itself, for `sh`, `bash` and `cash` (D7): found first, as it runs, and not
+    /// again where PATH has it under another name.
+    own: Option<PathBuf>,
+    own_given: bool,
 }
 
 impl<PI, N> Iterator for ExecutablePathSearch<PI, N>
@@ -24,6 +28,32 @@ where
     type Item = PathBuf;
 
     fn next(&mut self) -> Option<Self::Item> {
+        if !self.own_given {
+            self.own_given = true;
+            if let Some(own) = &self.own {
+                return Some(own.clone());
+            }
+        }
+        loop {
+            let found = self.next_on_path()?;
+            if !self
+                .own
+                .as_ref()
+                .is_some_and(|own| cash_win32::fs::same_file(&found, own))
+            {
+                return Some(found);
+            }
+        }
+    }
+}
+
+impl<PI, N> ExecutablePathSearch<PI, N>
+where
+    PI: AsRef<Path>,
+    N: AsRef<Path>,
+{
+    /// The next executable of the name in PATH's directories.
+    fn next_on_path(&mut self) -> Option<PathBuf> {
         while let Some(dir) = self.paths.pop_front() {
             let dir = dir.as_ref();
             // The name's spellings that are in the directory, from one look at it, as
@@ -148,10 +178,13 @@ where
     PI: AsRef<Path>,
     N: AsRef<Path>,
 {
+    let own = cash_as_shell(filename.as_ref());
     ExecutablePathSearch {
         paths: paths.collect(),
         filename,
         extensions,
+        own,
+        own_given: false,
     }
 }
 
