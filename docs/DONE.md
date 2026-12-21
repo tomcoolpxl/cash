@@ -3774,3 +3774,25 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   all: a drive that has not answered shows `Not responding` and holds up nothing, while
   its thread ends whenever Windows lets go of it. The integration test that asked every
   drive directly, which would have hung the same way here, asks the same way.
+- **jiff 1.1.1, and `touch -d 1000-01-01` crashed** (Dependabot's #47, picked by the user
+  2026-12-21): done. Every crate is on jiff 1 (`Zoned` is `ZonedDateTime`); the bundled
+  uutils 0.12 tools keep jiff 0.2 inside, so both ship. `touch` crossed into
+  `SystemTime` with jiff 0.2's `From`, which panics before 1601, the first time Windows
+  holds: `touch -d 1000-01-01` and `touch -t 150001010000` ended in a panic, status 101.
+  jiff 1's conversion can fail, and touch refuses such a date, status 1, the file not
+  made. `parse_datetime` stays at the 0.16 `uu_date` takes, so `touch -d` reads dates as
+  `date -d` does: its jiff 0.2 is met only at that one call.
+- **`LC_ALL=C read -N 3` read three characters, not three bytes** (found 2026-12-21,
+  trying cash as Claude Code's Bash): done. Claude Code 2.1.353 sends each command to its
+  Bash as a five-digit byte count, a NUL and the command, and reads it with `LC_ALL=C
+  IFS= read -r -N "$__claude_bytes"`; cash counted characters whatever the locale, so a
+  command with an `é` in it read on past its end and waited. `read -n` and `-N` count
+  bytes when the locale's charset is not UTF-8, as Bash does (a byte of malformed input
+  is one), and `tar`'s check of the locale is the shared one.
+- **A relative `PATH` entry kept every command out of `hash`'s table** (found
+  2026-12-21, by the full test run): done. The machine `PATH` here has an entry an
+  installer left with a stray quote (`…\Sequencer"`), which Git Bash hands on as
+  `"C` and `\Program Files (x86)\…\Sequencer`, an entry with no drive. With any relative
+  entry on `PATH`, cash remembered no command at all, so `hash netstat` left the table
+  empty and six `hash` tests failed under it. Only a hit in a relative entry's directory
+  is kept out now; Bash remembers even that one as `sub/tool`, which a `cd` then breaks.

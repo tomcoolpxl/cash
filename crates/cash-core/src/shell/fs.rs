@@ -261,26 +261,38 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         })
     }
 
-    /// Returns the directories named by `$PATH`, in search order, and whether any of
-    /// them was relative.
+    /// Returns the directories named by `$PATH`, in search order.
     ///
     /// Empty entries mean `.` (Bash 5.3 also treats an empty `$PATH` this way). Relative
     /// entries are resolved against the shell's working directory rather than the
     /// process's, which `cd` does not change.
-    fn executable_search_dirs(&self) -> (Vec<PathBuf>, bool) {
+    fn executable_search_dirs(&self) -> Vec<PathBuf> {
         let path_var = self.env.get_str("PATH", self).unwrap_or_default();
-        let mut has_relative = false;
-        let dirs = crate::sys::fs::split_paths_preserving_empty(path_var.as_ref())
+        crate::sys::fs::split_paths_preserving_empty(path_var.as_ref())
             .map(|dir| {
                 if dir.is_absolute() {
                     dir
                 } else {
-                    has_relative = true;
                     self.absolute_path(dir)
                 }
             })
-            .collect();
-        (dirs, has_relative)
+            .collect()
+    }
+
+    /// Whether `found`, a command a `$PATH` search found, is in the directory of a relative
+    /// entry. Such a hit depends on the working directory, so remembering it would keep
+    /// resolving to the old directory after a `cd`; Bash remembers it as `sub/tool`, which
+    /// then fails. A hit in an absolute entry is remembered all the same: one relative entry
+    /// anywhere kept every command from being remembered, so `hash netstat` left the table
+    /// empty under a `PATH` with a `\Program Files\…` entry (no drive) in it.
+    fn found_through_relative_entry(&self, found: &Path) -> bool {
+        let Some(dir) = found.parent() else {
+            return false;
+        };
+        let path_var = self.env.get_str("PATH", self).unwrap_or_default();
+        crate::sys::fs::split_paths_preserving_empty(path_var.as_ref())
+            .filter(|entry| !entry.is_absolute())
+            .any(|entry| self.absolute_path(entry) == dir)
     }
 
     /// Finds executables with the given name in the shell's current PATH, yielding each match
@@ -293,7 +305,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         &'a self,
         filename: &'a str,
     ) -> impl Iterator<Item = PathBuf> + 'a {
-        let (paths, _) = self.executable_search_dirs();
+        let paths = self.executable_search_dirs();
 
         pathsearch::search_for_executable(paths.into_iter(), filename, self.pathext())
     }
@@ -309,7 +321,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         filename_prefix: &str,
         case_insensitive: bool,
     ) -> impl Iterator<Item = PathBuf> {
-        let (paths, _) = self.executable_search_dirs();
+        let paths = self.executable_search_dirs();
 
         pathsearch::search_for_executable_with_prefix(
             paths.into_iter(),
@@ -328,7 +340,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         prefix: &str,
         case_insensitive: bool,
     ) -> Option<Vec<String>> {
-        let (dirs, _) = self.executable_search_dirs();
+        let dirs = self.executable_search_dirs();
         self.path_index
             .executables_with_prefix(&dirs, prefix, &self.pathext(), case_insensitive)
     }
@@ -347,7 +359,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         if pathsearch::runs_cash_itself(name) {
             return Some(true);
         }
-        let (dirs, _) = self.executable_search_dirs();
+        let dirs = self.executable_search_dirs();
         self.path_index
             .contains_executable(&dirs, name, &self.pathext())
     }
@@ -430,7 +442,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         } else if let Some(found_path) = self.find_first_executable_in_path(&candidate_name) {
             // A hit through a relative `$PATH` entry depends on the working directory, so
             // caching it would keep resolving to the old directory after a `cd`.
-            if !self.executable_search_dirs().1 {
+            if !self.found_through_relative_entry(&found_path) {
                 self.program_location_cache
                     .set(candidate_name, found_path.clone());
             }
@@ -451,7 +463,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         }
         if let Some(found_path) = self.resolve_command_in_path(name) {
             // See `find_first_executable_in_path_using_cache`.
-            if !self.executable_search_dirs().1 {
+            if !self.found_through_relative_entry(&found_path) {
                 self.program_location_cache.set(name, found_path.clone());
             }
             return Some(found_path);
@@ -481,7 +493,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
     ///
     /// * `candidate_name` - The name of the command to resolve.
     pub fn resolve_command_in_path<S: AsRef<str>>(&self, candidate_name: S) -> Option<PathBuf> {
-        let (paths, _) = self.executable_search_dirs();
+        let paths = self.executable_search_dirs();
         pathsearch::resolve_command(paths, candidate_name.as_ref(), &self.pathext())
     }
 
@@ -516,7 +528,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
 
         let found_path = self.resolve_command_in_path(candidate_name.as_ref())?;
         // See `find_first_executable_in_path_using_cache`.
-        if !self.executable_search_dirs().1 {
+        if !self.found_through_relative_entry(&found_path) {
             let name = String::from(candidate_name);
             self.program_location_cache
                 .set(name.clone(), found_path.clone());

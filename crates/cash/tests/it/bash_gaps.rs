@@ -1045,6 +1045,29 @@ fn bash_53_relative_path_entries_follow_the_shell_working_directory() {
 }
 
 #[test]
+fn a_relative_path_entry_keeps_only_its_own_hits_out_of_the_hash_table() {
+    // One relative entry anywhere in `$PATH` kept every command out of the table: under a
+    // machine `PATH` with an entry spelled `\Program Files\…` (no drive), `hash netstat`
+    // remembered nothing and `hash -t netstat` failed. Bash remembers a hit in an absolute
+    // entry whatever else is on `PATH`; a hit through the relative entry is still not
+    // remembered, so a `cd` away does not leave it pointing at the old directory.
+    let fixture = source_fixture("relative-path-hash");
+    std::fs::create_dir_all(fixture.join("bin")).unwrap();
+    std::fs::write(fixture.join("bin").join("tool"), "#!/bin/sh\necho ran\n").unwrap();
+    let system32 = format!("{}\\System32", crate::common::windows_directory());
+
+    let (code, stdout) = output_in(
+        fixture.path(),
+        &format!(
+            "PATH='bin;\\Windows\\Temp;{system32}'; hash netstat; hash -t netstat > /dev/null && \
+             echo remembered; tool; hash -t tool 2>/dev/null || echo 'tool not remembered'"
+        ),
+    );
+    assert_eq!(code, 0);
+    assert_eq!(stdout, "remembered\nran\ntool not remembered");
+}
+
+#[test]
 fn exit_and_return_in_err_and_debug_traps_take_effect() {
     // `exit` in an ERR trap ends the shell with the failing status.
     assert_eq!(
