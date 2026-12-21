@@ -5,6 +5,9 @@
 //! Run with `cargo run --release -p cash-win32 --example prompt_job_cost`, on an idle
 //! machine with Starship on `PATH`.
 
+// A measurement that starts programs as plain Windows does, to compare; the rule that
+// cash's own code starts every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
 #![allow(
     clippy::print_stdout,
     clippy::print_stderr,

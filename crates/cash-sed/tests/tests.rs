@@ -1,3 +1,6 @@
+// A test starts the programs it checks directly; the rule that cash's own code starts
+// every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
 // This file is part of the uutils sed package.
 //
 // For the full copyright and license information, please view the LICENSE

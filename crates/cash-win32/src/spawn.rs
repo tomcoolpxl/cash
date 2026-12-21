@@ -1,10 +1,13 @@
 //! Process creation - **D6**, D26, D45.
 //!
-//! Every program cash starts while a shell runs is started through [`spawn`], [`status`]
-//! or [`prepare`]: the shell's commands (`cash_core::sys::tokio_process::spawn`, `exec`,
-//! `sudo`) and the programs its tools start (awk's `system()`, sed's `e`, sort's
-//! `--compress-program`, split's `--filter`, the editor, completion). They take one lock,
-//! so that the handles [`pass`] lends a child cash for its start reach that child alone.
+//! Every program cash starts is started through [`spawn`], [`status`], [`output`] or
+//! [`prepare`]: the shell's commands (`cash_core::sys::tokio_process::spawn`, `exec`,
+//! `sudo`), the programs its tools start (awk's `system()`, sed's `e`, sort's
+//! `--compress-program`, split's `--filter`, the editor, completion) and the installer's.
+//! They take one lock, so that the handles [`pass`] lends a child cash for its start reach
+//! that child alone, and a cash with no console makes one without a window before its
+//! first program (`crate::console::ensure_for_children`). clippy holds cash's code to
+//! this: `clippy.toml` disallows `Command`'s own `spawn`, `status` and `output`.
 //!
 //! The shell starts a program created suspended, contained in a job of its own
 //! (`crate::jobreg::contain`), then resumed, so it cannot run an instruction, let alone
@@ -143,6 +146,9 @@ pub struct Starting {
 ///
 /// A handle that could not be copied, as when cash has run out of handles.
 pub fn prepare(command: &mut Command) -> io::Result<Starting> {
+    // Started with no console (Claude Code's Bash tool), cash makes one without a window
+    // before the first program, so that none gets a console window of its own.
+    crate::console::ensure_for_children();
     let lock = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
     let request = command
         .get_envs()
@@ -182,6 +188,10 @@ pub fn prepare(command: &mut Command) -> io::Result<Starting> {
 /// As [`prepare`] and [`Command::spawn`].
 pub fn spawn(command: &mut Command) -> io::Result<Child> {
     let starting = prepare(command)?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one start every other goes through, after `prepare`"
+    )]
     let child = command.spawn();
     drop(starting);
     child
@@ -195,6 +205,24 @@ pub fn spawn(command: &mut Command) -> io::Result<Child> {
 /// As [`prepare`], [`Command::spawn`] and [`Child::wait`].
 pub fn status(command: &mut Command) -> io::Result<ExitStatus> {
     spawn(command)?.wait()
+}
+
+/// Runs `command` and collects its output, as [`Command::output`] does: its standard
+/// output and error piped, its input nothing.
+///
+/// # Errors
+///
+/// As [`prepare`], [`Command::spawn`] and [`Child::wait_with_output`].
+pub fn output(command: &mut Command) -> io::Result<std::process::Output> {
+    use std::process::Stdio;
+
+    spawn(
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped()),
+    )?
+    .wait_with_output()
 }
 
 /// Takes the descriptors the cash that started this one passed to it out of the

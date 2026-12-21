@@ -11,6 +11,10 @@
 //! Decisions implemented here are referenced by their spec identifiers (`D6`, `D13`, …);
 //! see `docs/spec.md`.
 
+// A test starts its helper programs directly; cash's own code starts every program through
+// `spawn` (clippy.toml says why).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 #[cfg(not(windows))]
 compile_error!("cash builds only on Windows (spec D43)");
 

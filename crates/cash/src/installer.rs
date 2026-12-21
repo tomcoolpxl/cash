@@ -21,7 +21,7 @@
 
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
 use cash_win32::install_layout::{Layout, installed_by_scoop, layout};
 use cash_win32::userpath::Added;
@@ -354,16 +354,14 @@ fn install_scoop(say: &Say) -> Result<(), String> {
     }
     say.line("installing Scoop with its own installer: irm get.scoop.sh | iex");
     let powershell = cash_win32::fs::system_program(r"WindowsPowerShell\v1.0\powershell.exe");
-    let status = Command::new(&powershell)
-        .args([
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-Command",
-            "irm get.scoop.sh | iex",
-        ])
-        .status()
-        .map_err(|e| format!("{}: {e}", shown(&powershell)))?;
+    let status = cash_win32::spawn::status(Command::new(&powershell).args([
+        "-NoProfile",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-Command",
+        "irm get.scoop.sh | iex",
+    ]))
+    .map_err(|e| format!("{}: {e}", shown(&powershell)))?;
     if status.success() {
         say.line("Scoop is installed: `scoop help` in a new window");
         Ok(())
@@ -528,10 +526,8 @@ fn fetch(curl: &Path, url: &str, to: &Path, token: Option<&str>) -> Result<(), S
             .arg("-H")
             .arg(format!("Authorization: Bearer {token}"));
     }
-    let output = command
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("{}: {e}", shown(curl)))?;
+    let output =
+        cash_win32::spawn::output(&mut command).map_err(|e| format!("{}: {e}", shown(curl)))?;
     if output.status.success() {
         Ok(())
     } else {
@@ -647,11 +643,12 @@ fn update(layout: &Layout, check: bool) -> Result<(), String> {
 
     // The new cash finishes its own install: the junction, the profile, the links.
     let new_exe = target.join("cash.exe");
-    let status = Command::new(&new_exe)
-        .arg("--install-finish")
-        .arg(&layout.root)
-        .status()
-        .map_err(|e| format!("{}: {e}", shown(&new_exe)))?;
+    let status = cash_win32::spawn::status(
+        Command::new(&new_exe)
+            .arg("--install-finish")
+            .arg(&layout.root),
+    )
+    .map_err(|e| format!("{}: {e}", shown(&new_exe)))?;
     if !status.success() {
         return Err(format!(
             "the finish step of {latest} failed with status {}",
@@ -684,14 +681,9 @@ fn verify(zip: &Path, sum: &Path) -> Result<(), String> {
 /// Unpack `zip` into `target`, a new directory, with Windows' tar.
 fn unpack(tar: &Path, zip: &Path, target: &Path) -> Result<(), String> {
     std::fs::create_dir_all(target).map_err(|e| format!("{}: {e}", shown(target)))?;
-    let output = Command::new(tar)
-        .arg("-xf")
-        .arg(zip)
-        .arg("-C")
-        .arg(target)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("{}: {e}", shown(tar)))?;
+    let output =
+        cash_win32::spawn::output(Command::new(tar).arg("-xf").arg(zip).arg("-C").arg(target))
+            .map_err(|e| format!("{}: {e}", shown(tar)))?;
     if !output.status.success() {
         let why = String::from_utf8_lossy(&output.stderr).trim().to_owned();
         let _ = std::fs::remove_dir_all(target);

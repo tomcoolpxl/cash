@@ -1,3 +1,6 @@
+// A test starts the programs it checks directly; the rule that cash's own code starts
+// every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
 //
 // Copyright (c) 2024-2026 Hemi Labs, Inc.
 //

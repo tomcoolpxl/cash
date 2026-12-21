@@ -1,5 +1,9 @@
 //! xtask-style command-line tool for building this project.
 
+// A build tool, not the shell: the rule that every program goes through
+// `cash_win32::spawn` (clippy.toml) is for cash.
+#![allow(clippy::disallowed_methods)]
+
 mod analyze;
 mod check;
 mod ci;

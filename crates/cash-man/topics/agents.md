@@ -29,8 +29,9 @@ shells: `~/.bash_profile` or `~/.profile` is read, so keep anything that prints 
 for a key out of them, or behind `[[ $- == *i* ]]`.
 
 Claude Code starts its shell with no console. On Windows 11 24H2 and later cash then
-makes itself a console without a window, which the programs it starts share, as Git
-Bash's runtime does, so no console window flashes up for each one. Nobody sees that
+makes itself a console without a window just before it starts its first program, and
+the programs it starts share it, as Git Bash's runtime does, so no console window
+flashes up for each one; a command of builtins alone makes none. Nobody sees that
 console: a program that asks on it (a password prompt, `pause`) waits until the tool's
 timeout ends it, and `/dev/tty` there is no terminal, as in a process without one. On
 an older Windows each console program still opens a window of its own.

@@ -38,8 +38,7 @@ fn main() {
         // Honest reporting rather than an implied guarantee: D6's containment either is
         // or is not in force, and cash should be able to say which.
         eprintln!(
-            "cash: session job {}, utf8 console {}, nested in another job {}, \
-             windowless console made {}",
+            "cash: session job {}, utf8 console {}, nested in another job {}, console {}",
             if state.job_installed {
                 "installed"
             } else {
@@ -51,10 +50,10 @@ fn main() {
                 "unavailable"
             },
             if state.nested { "yes" } else { "no" },
-            if state.windowless_console {
-                "yes"
-            } else {
-                "no"
+            match state.console {
+                cash_win32::console::Kind::None => "none",
+                cash_win32::console::Kind::Windowless => "without a window",
+                cash_win32::console::Kind::Window => "with a window",
             },
         );
     }

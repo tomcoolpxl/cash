@@ -1,5 +1,8 @@
 //! D13's escalation state machine and D19's suspend/resume.
 
+// A test starts the programs it checks directly; the rule that cash's own code starts
+// every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
 #![allow(
     clippy::tests_outside_test_module,
     clippy::expect_used,

@@ -18,6 +18,10 @@
 //! Beside this executable: `integration_tests.rs`, which has a harness of its own, and
 //! the ConPTY suites `conpty_interactive_tests.rs`, `pty_oracle.rs` and `pty_latency.rs`.
 
+// A test starts the programs it checks directly; the rule that cash's own code starts
+// every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
+
 mod abbr;
 // Abbreviations kept across sessions in `%APPDATA%\cash\abbreviations`.
 mod abbr_store;

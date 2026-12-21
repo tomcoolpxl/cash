@@ -509,22 +509,62 @@ fn output_modes_set(output: &std::fs::File) -> bool {
     wanted != current && unsafe { SetConsoleMode(output.as_raw_handle(), wanted) != 0 }
 }
 
-/// Gives cash a console without a window when it started with none at all; whether it
-/// made one.
+/// Before cash starts a program: when cash has no console at all, makes it one without a
+/// window, once, for every program it starts to share.
 ///
 /// A program started `DETACHED_PROCESS` has no console: Claude Code's Bash tool starts
 /// its shell so (Node's `detached`). Every console program such a shell starts then gets
 /// a new console of its own, whose window flashes up and away, one per `git`, `python`
-/// or bundled tool. Git Bash's runtime makes itself a hidden console for this
-/// (msys2-runtime's `need_invisible`), which its children share; this does the same with
-/// Windows 11 24H2's `AllocConsoleWithOptions` and no window at all, which conhost never
-/// hands to Windows Terminal. On an older Windows nothing changes.
+/// or bundled tool. Git Bash's runtime makes itself a hidden console for this, just before
+/// it starts a program (msys2-runtime's `need_invisible`, from `spawn_guts`); this does
+/// the same with Windows 11 24H2's `AllocConsoleWithOptions` and no window at all, which
+/// conhost never hands to Windows Terminal. On an older Windows nothing changes.
+///
+/// Only then, not at startup: a command of builtins alone starts no console host. In a
+/// terminal, a console window or a pseudoconsole, cash has a console and this only looks.
+pub fn ensure_for_children() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        if make_windowless_console_if_none() {
+            // As at startup with a console (D41).
+            let _ = set_utf8_code_page();
+        }
+    });
+}
+
+/// Which console this process has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// None at all: started `DETACHED_PROCESS`, or a GUI program's.
+    None,
+    /// One without a window ([`is_windowless`]).
+    Windowless,
+    /// One with a window: a console window, or a pseudoconsole's.
+    Window,
+}
+
+/// Which console this process has now.
+#[must_use]
+pub fn kind() -> Kind {
+    use windows_sys::Win32::System::Console::GetConsoleCP;
+
+    // SAFETY: no arguments; it only reads the process's console state.
+    if unsafe { GetConsoleCP() } == 0 {
+        Kind::None
+    } else if is_windowless() {
+        Kind::Windowless
+    } else {
+        Kind::Window
+    }
+}
+
+/// Gives cash a console without a window when it has none at all; whether it made one.
 ///
 /// The standard handles stay as they were, pipes and absent ones alike: an absent stdin
 /// turned into the hidden console's keyboard would leave `read` waiting for ever. A
 /// program that asks on the console itself (a password prompt) waits on one nobody sees,
 /// as under Git Bash, where before its own window flashed up.
-pub fn make_windowless_console_if_none() -> bool {
+fn make_windowless_console_if_none() -> bool {
     use windows_sys::Win32::System::Console::{
         GetConsoleCP, GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
         SetStdHandle,

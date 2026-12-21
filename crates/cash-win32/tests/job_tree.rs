@@ -4,6 +4,9 @@
 //! where killing bash leaves descendants reparented to init. It deserves a real test
 //! rather than a docs assertion.
 
+// A test starts the programs it checks directly; the rule that cash's own code starts
+// every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
 #![allow(
     clippy::tests_outside_test_module,
     clippy::expect_used,

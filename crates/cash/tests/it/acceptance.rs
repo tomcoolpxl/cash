@@ -877,8 +877,9 @@ fn the_session_job_is_installed() {
 fn started_with_no_console_cash_makes_one_without_a_window_its_programs_share() {
     // Claude Code's Bash tool starts its shell `DETACHED_PROCESS` (Node's `detached`), and
     // every console program such a cash ran got a console window of its own, which
-    // flashed up and away. cash now makes itself one without a window, as Git Bash's
-    // runtime does, and what it starts shares it: the child cash finds a console.
+    // flashed up and away. cash now makes itself one without a window before it starts
+    // the first program, as Git Bash's runtime does, and what it starts shares it: cash
+    // starts with none, and the cash it starts finds one without a window.
     use std::os::windows::process::CommandExt as _;
     use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
     const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -906,17 +907,13 @@ fn started_with_no_console_cash_makes_one_without_a_window_its_programs_share() 
         .filter(|line| line.starts_with("cash: session job"))
         .collect();
     assert_eq!(lines.len(), 2, "{}", out.stderr);
-    let made = if supported { "yes" } else { "no" };
-    assert!(
-        lines[0].ends_with(&format!("windowless console made {made}")),
-        "{}",
-        out.stderr
-    );
-    assert!(
-        lines[1].ends_with("windowless console made no"),
-        "{}",
-        out.stderr
-    );
+    assert!(lines[0].ends_with("console none"), "{}", out.stderr);
+    let inherited = if supported {
+        "console without a window"
+    } else {
+        "console none"
+    };
+    assert!(lines[1].ends_with(inherited), "{}", out.stderr);
     if supported {
         assert!(lines[1].contains("utf8 console on"), "{}", out.stderr);
     }

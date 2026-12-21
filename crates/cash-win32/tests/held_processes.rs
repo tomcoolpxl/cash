@@ -13,6 +13,9 @@
 //! process that exits with 259, the status that reads as "still running", says so for as
 //! long as anything holds it.
 
+// A test starts the programs it checks directly; the rule that cash's own code starts
+// every program through `cash_win32::spawn` (clippy.toml) is not for it.
+#![allow(clippy::disallowed_methods)]
 #![allow(
     clippy::tests_outside_test_module,
     clippy::expect_used,

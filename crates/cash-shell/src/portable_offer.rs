@@ -228,7 +228,7 @@ fn act(key: &str, exe: &Path) {
 /// Runs this `cash.exe` with `args`, its output going to the screen: the command the
 /// help names for the same thing, so what it says is the same.
 fn run_own(exe: &Path, args: &[&str]) {
-    let status = Command::new(exe).args(args).stdin(Stdio::null()).status();
+    let status = cash_win32::spawn::status(Command::new(exe).args(args).stdin(Stdio::null()));
     if let Err(e) = status {
         eprintln!(
             "cash: cannot run {} {}: {e}",

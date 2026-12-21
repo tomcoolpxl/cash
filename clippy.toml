@@ -3,6 +3,17 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 allow-panic-in-tests = true
 
+# Every program cash starts goes through `cash_win32::spawn` (`prepare`, `spawn`,
+# `status`): it holds the lock that keeps a start from inheriting another's handles, and
+# gives cash a console without a window first when it has none, so that no console window
+# flashes up for a program (Claude Code's Bash tool starts cash with no console).
+disallowed-methods = [
+    { path = "std::process::Command::spawn", reason = "start programs with cash_win32::spawn::spawn" },
+    { path = "std::process::Command::output", reason = "start programs with cash_win32::spawn::output" },
+    { path = "std::process::Command::status", reason = "start programs with cash_win32::spawn::status" },
+    { path = "tokio::process::Command::spawn", reason = "take cash_win32::spawn::prepare first, as cash-core's tokio_process::spawn does" },
+]
+
 # Product and platform names that are not code items, so `doc_markdown` must not ask for
 # backticks around them. `..` keeps clippy's own default list.
 doc-valid-idents = ["BusyBox", "GnuWin32", "AutoRun", "ConPTY", "NTSTATUS", "PowerShell", "WinGet", "OpenSSH", "FIGlet", "TOIlet", "FIGfont", "TheDraw", ".."]

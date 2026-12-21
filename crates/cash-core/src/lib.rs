@@ -1,6 +1,10 @@
 //! Core implementation of the brush shell. Implements the shell's abstraction, its interpreter, and
 //! various facilities used internally by the shell.
 
+// A test starts its helper programs directly; cash's own code starts every program through
+// `cash_win32::spawn` (clippy.toml says why).
+#![cfg_attr(test, allow(clippy::disallowed_methods))]
+
 pub mod abbreviations;
 pub mod arithmetic;
 mod bash_synopses;

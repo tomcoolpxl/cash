@@ -39,6 +39,10 @@ pub(crate) fn spawn(
         tokio_cmd.kill_on_drop(kill_on_drop);
         (tokio_cmd, creating)
     };
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "started after `cash_win32::spawn::prepare`, with its lock held"
+    )]
     let child = command.spawn();
     drop(creating);
     let mut child = child?;

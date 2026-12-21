@@ -455,6 +455,11 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
 
 ## Found along the way
 
+- **`bash` typed in cash starts WSL** (2026-12-21, the user asked what `bash` runs in
+  cash): `type -a bash` finds `C:\WINDOWS\system32\bash.exe` and the WindowsApps one,
+  both WSL's, which start a Linux distribution; `current\agent\bash.exe` is kept off
+  PATH. A script that runs `bash script.sh` gets WSL too. Whether `bash` in cash should
+  be cash itself, and how, is the user's call.
 - **`cmd //c` opens an interactive cmd under cash** (2026-12-21, cash as Claude Code's
   Bash): agents write Git Bash's `cmd //c echo hi`, where MSYS turns `//c` into `/c`;
   cash passes `//c` as written, cmd does not know it and waits at its prompt (in Claude's

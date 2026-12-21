@@ -3904,10 +3904,14 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
 - **No console window flashes under Claude Code** (the user, 2026-12-21, with cash as
   the desktop app's Bash): Claude starts its shell `DETACHED_PROCESS` (Node's
   `detached`), so cash had no console and every console program it ran got a window of
-  its own, up and away again. cash now makes itself a console without a window at
-  startup (`AllocConsoleWithOptions`, Windows 11 24H2 and later, looked up at run time),
-  which the programs it starts share, as Git Bash's runtime does with its hidden one;
-  conhost never hands a windowless console to Windows Terminal, where a hidden window
-  can be shown anyway. The standard handles stay as they were, and `/dev/tty` on a
-  console without a window is no terminal, so `read < /dev/tty` still fails at once
-  rather than waiting on keys nobody can type. `help agents` says so.
+  its own, up and away again. cash now makes itself a console without a window just
+  before it starts its first program (`AllocConsoleWithOptions`, Windows 11 24H2 and
+  later, looked up at run time), which the programs it starts share, as Git Bash's
+  runtime does with its hidden one from `spawn_guts`; a command of builtins alone makes
+  none, and with a console (a window, a pseudoconsole) cash only looks. conhost never
+  hands a windowless console to Windows Terminal, where a hidden window can be shown
+  anyway. The standard handles stay as they were, and `/dev/tty` on a console without
+  a window is no terminal, so `read < /dev/tty` still fails at once rather than waiting
+  on keys nobody can type. `help agents` says so. Every start already went through
+  `cash_win32::spawn::prepare`, where this is done; clippy's `disallowed-methods` now
+  holds cash's own code to that (`clippy.toml`), tests and xtask excepted.
