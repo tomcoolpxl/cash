@@ -7,7 +7,7 @@
 // SPDX-License-Identifier: MIT
 //
 use std::{
-    collections::{HashMap, hash_map::Entry},
+    collections::{HashMap, VecDeque, hash_map::Entry},
     fs::File,
     io::{BufReader, Bytes, Read, Write},
     path::PathBuf,
@@ -104,15 +104,17 @@ impl TryFrom<AwkString> for RecordSeparator {
 
 type ReadResult = Result<u8, String>;
 
+/// The byte in the `Option<ReadResult>` `$next`, or a return of `$ret` (by default
+/// `Ok(None)`) at the end of the input.
 macro_rules! read_iter_next {
-    ($iter:expr, $ret:expr) => {
-        match $iter.next() {
+    ($next:expr, $ret:expr) => {
+        match $next {
             Some(byte_result) => byte_result?,
             None => return $ret,
         }
     };
-    ($iter:expr) => {
-        read_iter_next!($iter, Ok(None))
+    ($next:expr) => {
+        read_iter_next!($next, Ok(None))
     };
 }
 
@@ -171,21 +173,33 @@ pub(crate) fn encode_output(text: &str) -> std::borrow::Cow<'_, [u8]> {
 /// end of the input may go on in the bytes still to come (`RS = "\n+"` saw a separator
 /// in each newline of a blank line, so a paragraph was followed by empty records), so
 /// the record waits for more input.
-fn ere_try_match(buf: &[u8], re: &Regex, at_end: bool) -> Option<(String, Vec<u8>)> {
+fn ere_try_match(buf: &[u8], re: &Regex, at_end: bool) -> Option<(String, VecDeque<u8>)> {
     let m = re.find_separator(buf)?;
     if m.end == buf.len() && !at_end {
         return None;
     }
     Some((
         bytes_to_string(buf[..m.start].to_vec()),
-        buf[m.end..].to_vec(),
+        buf[m.end..].iter().copied().collect(),
     ))
 }
 
 pub trait RecordReader: Iterator<Item = ReadResult> {
     fn is_done(&self) -> bool;
 
-    fn ere_byte_buffer(&mut self) -> &mut Vec<u8>;
+    /// The input a regular-expression RS has read past the record it returned, which
+    /// the next record starts with, whatever RS is by then.
+    fn ere_byte_buffer(&mut self) -> &mut VecDeque<u8>;
+
+    /// The next byte of the input: first those read ahead, then new ones. Only the
+    /// regex reader took the bytes read ahead, so after `RS` changed from a regex to
+    /// one character or to "" they were lost (posixutils-rs 0a1831d4).
+    fn next_byte(&mut self) -> Option<ReadResult> {
+        match self.ere_byte_buffer().pop_front() {
+            Some(byte) => Some(Ok(byte)),
+            None => self.next(),
+        }
+    }
 
     /// Read the next record. Returns the record text and whether a CRLF line
     /// ending was hidden from it.
@@ -218,10 +232,10 @@ pub trait RecordReader: Iterator<Item = ReadResult> {
                     Ok(Some((bytes_to_string(buf), crlf)))
                 };
                 let mut buf = Vec::new();
-                let mut next = read_iter_next!(self);
+                let mut next = read_iter_next!(self.next_byte());
                 while next != *sep {
                     buf.push(next);
-                    next = read_iter_next!(self, finish(buf));
+                    next = read_iter_next!(self.next_byte(), finish(buf));
                 }
                 finish(buf)
             }
@@ -229,7 +243,7 @@ pub trait RecordReader: Iterator<Item = ReadResult> {
                 // Incremental matching: read bytes into a buffer and check
                 // for RS matches periodically to support streaming/interactive
                 // input without reading everything into memory at once.
-                let mut byte_buf = std::mem::take(self.ere_byte_buffer());
+                let mut byte_buf = Vec::from(std::mem::take(self.ere_byte_buffer()));
 
                 // Check existing buffer first (remainder from previous call)
                 if let Some((record, remainder)) = ere_try_match(&byte_buf, re, false) {
@@ -290,7 +304,7 @@ pub trait RecordReader: Iterator<Item = ReadResult> {
                 loop {
                     // at the end of the input, a first line with no
                     // newline after it is the whole record
-                    let next = match self.next() {
+                    let next = match self.next_byte() {
                         Some(byte_result) => byte_result?,
                         None if line_buf.is_empty() => return Ok(None),
                         None => return Ok(Some((bytes_to_string(line_buf), false))),
@@ -313,7 +327,7 @@ pub trait RecordReader: Iterator<Item = ReadResult> {
                 loop {
                     let mut line_buf = Vec::new();
                     loop {
-                        match self.next() {
+                        match self.next_byte() {
                             Some(byte_result) => {
                                 let byte = byte_result?;
                                 if byte == b'\n' {
@@ -348,7 +362,7 @@ pub trait RecordReader: Iterator<Item = ReadResult> {
 pub struct FileStream {
     bytes: Bytes<BufReader<File>>,
     is_done: bool,
-    ere_byte_buffer: Vec<u8>,
+    ere_byte_buffer: VecDeque<u8>,
 }
 
 /// What went wrong with a file, in the C library's words, as gawk reports it: "No such
@@ -419,7 +433,7 @@ impl FileStream {
         Ok(Self {
             bytes: reader.bytes(),
             is_done: false,
-            ere_byte_buffer: Vec::new(),
+            ere_byte_buffer: VecDeque::new(),
         })
     }
 }
@@ -444,7 +458,7 @@ impl RecordReader for FileStream {
         self.is_done && self.ere_byte_buffer.is_empty()
     }
 
-    fn ere_byte_buffer(&mut self) -> &mut Vec<u8> {
+    fn ere_byte_buffer(&mut self) -> &mut VecDeque<u8> {
         &mut self.ere_byte_buffer
     }
 }
@@ -453,7 +467,7 @@ impl RecordReader for FileStream {
 pub struct StringRecordReader {
     string: String,
     index: usize,
-    ere_byte_buffer: Vec<u8>,
+    ere_byte_buffer: VecDeque<u8>,
 }
 
 #[cfg(test)]
@@ -462,7 +476,7 @@ impl<S: Into<String>> From<S> for StringRecordReader {
         Self {
             string: value.into(),
             index: 0,
-            ere_byte_buffer: Vec::new(),
+            ere_byte_buffer: VecDeque::new(),
         }
     }
 }
@@ -488,7 +502,7 @@ impl RecordReader for StringRecordReader {
         self.index == self.string.len() && self.ere_byte_buffer.is_empty()
     }
 
-    fn ere_byte_buffer(&mut self) -> &mut Vec<u8> {
+    fn ere_byte_buffer(&mut self) -> &mut VecDeque<u8> {
         &mut self.ere_byte_buffer
     }
 }
@@ -498,7 +512,7 @@ impl RecordReader for StringRecordReader {
 /// `Vec::new()` (via `Default`) does not heap-allocate.
 #[derive(Default)]
 pub struct EmptyRecordReader {
-    ere_byte_buffer: Vec<u8>,
+    ere_byte_buffer: VecDeque<u8>,
 }
 
 impl Iterator for EmptyRecordReader {
@@ -514,7 +528,7 @@ impl RecordReader for EmptyRecordReader {
         true
     }
 
-    fn ere_byte_buffer(&mut self) -> &mut Vec<u8> {
+    fn ere_byte_buffer(&mut self) -> &mut VecDeque<u8> {
         &mut self.ere_byte_buffer
     }
 }
@@ -795,7 +809,7 @@ pub struct PipeRecordReader {
     stdout_reader: Option<std::io::Bytes<BufReader<std::process::ChildStdout>>>,
     is_done: bool,
     closed: bool,
-    ere_byte_buffer: Vec<u8>,
+    ere_byte_buffer: VecDeque<u8>,
 }
 
 impl PipeRecordReader {
@@ -813,7 +827,7 @@ impl PipeRecordReader {
             stdout_reader: Some(BufReader::new(stdout).bytes()),
             is_done: false,
             closed: false,
-            ere_byte_buffer: Vec::new(),
+            ere_byte_buffer: VecDeque::new(),
         })
     }
 
@@ -859,7 +873,7 @@ impl RecordReader for PipeRecordReader {
         self.is_done && self.ere_byte_buffer.is_empty()
     }
 
-    fn ere_byte_buffer(&mut self) -> &mut Vec<u8> {
+    fn ere_byte_buffer(&mut self) -> &mut VecDeque<u8> {
         &mut self.ere_byte_buffer
     }
 }
@@ -910,7 +924,7 @@ pub struct StdinRecordReader {
     /// every byte (`REVIEW_REPORT.md` TXT-16).
     bytes: Bytes<std::io::StdinLock<'static>>,
     is_done: bool,
-    ere_byte_buffer: Vec<u8>,
+    ere_byte_buffer: VecDeque<u8>,
 }
 
 impl Default for StdinRecordReader {
@@ -918,7 +932,7 @@ impl Default for StdinRecordReader {
         Self {
             bytes: std::io::stdin().lock().bytes(),
             is_done: false,
-            ere_byte_buffer: Vec::new(),
+            ere_byte_buffer: VecDeque::new(),
         }
     }
 }
@@ -944,7 +958,7 @@ impl RecordReader for StdinRecordReader {
         self.is_done && self.ere_byte_buffer.is_empty()
     }
 
-    fn ere_byte_buffer(&mut self) -> &mut Vec<u8> {
+    fn ere_byte_buffer(&mut self) -> &mut VecDeque<u8> {
         &mut self.ere_byte_buffer
     }
 }

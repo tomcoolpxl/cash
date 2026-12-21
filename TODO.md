@@ -29,7 +29,7 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
-tail, cp, sort, split and bc.
+tail, cp, sort, split, bc and awk.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
@@ -37,9 +37,6 @@ tail, cp, sort, split and bc.
 2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
    the session's scratch directory, `upstreams/`), each with its test, then the
    `reviewed` mark moved in `upstreams.toml`:
-   - awk: `x = 0 || 3` (87e3b020), `RS=""` and a last paragraph (0894c68e, 0a1831d4,
-     a1704030), recursion depth (0394aa13), `(1,2) in a && 1` (57f07712), octal escapes
-     (03bf47c2), `%a` (08dbd168), a huge printf width (f7cbfd89).
    - diffutils: `cmp -i` and the positional skip (a436a395), `cmp -l` widths, a huge
      `--tabsize` (b02bc865), `diff -r` loops (330ab05f, c0ef1edf), `diff -e` endings.
    - 7z: the end-header search and the quadratic kEmptyStream count (8c99eb47b).

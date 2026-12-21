@@ -210,12 +210,13 @@ impl AwkValue {
         }
     }
 
-    pub(crate) fn from_ere(ere: Rc<Regex>, record: &str) -> Self {
-        let matches_record = ere.matches(record);
+    /// The ERE `ere` as the operand of `~` or of a builtin taking an ERE, which uses
+    /// only the expression, not its match against $0 (posixutils 294e99a7).
+    pub(crate) fn ere_operand(ere: Rc<Regex>) -> Self {
         Self {
             value: AwkValueVariant::Regex {
                 ere,
-                matches_record,
+                matches_record: false,
             },
             ref_type: AwkRefType::None,
         }

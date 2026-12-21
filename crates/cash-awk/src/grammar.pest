@@ -271,8 +271,17 @@ print_expr_list    = _{ print_expr ~ ("," ~ opt_newline ~ print_expr)* }
 expr_list          = _{ expr ~ ("," ~ opt_newline ~ expr)* }
 multiple_expr_list = _{ expr ~ ("," ~ opt_newline ~ expr)+ }
 
+// `(i, j) in a` is a primary, as in gawk, so it can stand beside `&&`, `!`, `? :` and a
+// comparison; it was a whole expression only (posixutils-rs 57f07712). A group with a
+// top-level comma is never a primary, so it costs the group one short failed parse.
 primary = _{
+    primary_non_lvalue
+  | lvalue
+}
+
+primary_non_lvalue = _{
     "(" ~ expr ~ ")"
+  | multidimensional_in
   | ere
   | number
   | string
@@ -280,7 +289,6 @@ primary = _{
   | function_call
   | getline_from_file
   | simple_getline
-  | lvalue
 }
 
 // gawk's arrays of arrays: `a[1][2]` is the element 2 of the subarray `a[1]`.
@@ -341,8 +349,10 @@ mul        = { "*" }
 // of a regex.
 div        = { "/" ~ !"=" }
 modulus    = { "%" }
-add        = { "+" }
-binary_sub = { "-" }
+// `+` and `-` are not the first of `++` and `--`, as gawk's scanner takes the longest
+// token: `1 ++b` is `1` joined to `++b` (posixutils-rs 57f07712); it was an error.
+add        = @{ "+" ~ !"+" }
+binary_sub = @{ "-" ~ !"-" }
 match_op   = { "~" }
 not_match  = { "!~" }
 and        = { "&&" ~ opt_newline }
@@ -366,12 +376,8 @@ eq = { "==" }
 gt = { ">" }
 ge = { ">=" }
 
-// A group with a top-level comma is never a primary, so trying the simple form first
-// costs `(i, j) in a` one short failed parse, not a re-parse of every parenthesised
-// expression (posixutils-rs c5441ffc).
 binary_expr = {
     simple_binary_expr
-  | multidimensional_in
 }
 
 multidimensional_in    = { "(" ~ multidimensional_index ~ ")" ~ in_word ~ array_ref }
@@ -380,7 +386,8 @@ multidimensional_in    = { "(" ~ multidimensional_index ~ ")" ~ in_word ~ array_
 // than a concatenation, so `"cmd" | getline line > 0` compares what it returns, as in
 // every awk (posixutils-rs 8d32febb); it was a syntax error.
 simple_binary_expr     = { expr_operand ~ (piped_getline | low_infix_op ~ low_operand | high_infix_op ~ operand)* }
-operand                = _{ prefix_op* ~ primary ~ postfix_op? }
+// Only a variable takes `++` or `--` after it: `1 ++b` is `1 (++b)`.
+operand                = _{ prefix_op* ~ (primary_non_lvalue | lvalue ~ postfix_op?) }
 // An operand that starts an expression: a variable followed by `/=` is the target of an
 // assignment, so `/=` cannot start a regex after it, as in gawk (`x /=2/` is an error).
 // The target's shape is scanned, not parsed: parsing it here and again as the operand
@@ -501,7 +508,6 @@ print_low_operand        = _{ print_assigned | expr_operand }
 print_assigned           =  { print_assignment }
 binary_print_expr        =  {
     simple_binary_print_expr
-  | multidimensional_in
 }
 
 print_assignment   = { maybe_assignment ~ lvalue ~ assignment_op ~ print_expr }

@@ -85,8 +85,9 @@ repository = "https://github.com/rustcoreutils/posixutils-rs"
 revision = "96bd8a372541cf7e4c427010a5414a40cf20c805"
 path = "awk"
 # 2026-10-17, to 0.9.1: what generic awk meets was ported, gawk deciding; what was not
-# taken is in the crate's README (item 14).
-reviewed = "a212e7a7f2c31982f4f1424c575149632d3959ec"
+# taken is in the crate's README (item 14). 2026-12-21, on: the user's picks, with
+# their tests (README item 15).
+reviewed = "34282cdd8b778023d2649a966ee123596bf4595a"
 
 [[upstream]]
 crate = "crates/cash-bc"

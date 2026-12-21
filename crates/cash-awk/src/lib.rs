@@ -77,10 +77,10 @@ pub mod regex;
 use std::ffi::OsString;
 use std::io::Read;
 
-use clap::Parser;
+use clap::{CommandFactory, FromArgMatches, Parser};
 use compiler::{SourceFile, compile_program};
-use interpreter::interpret_with_eol;
 pub use interpreter::set_shell;
+use interpreter::{CliAssignment, interpret_with_eol};
 
 /// Returns true when the awk program text mentions a carriage return: an
 /// escape `\r`, an octal escape whose value is 13 (`\15`, `\015`), or a
@@ -140,8 +140,14 @@ fn cr_is_data(sources: &[SourceFile]) -> bool {
 #[derive(Parser, Debug)]
 #[command(name = "awk", about = "awk - pattern scanning and processing language")]
 pub struct Args {
-    #[arg(short = 'F', help = "Define the input field separator")]
-    pub separator_string: Option<String>,
+    // `-F` may be given more than once, as in gawk, and the last is the separator; a
+    // second one was refused.
+    #[arg(
+        short = 'F',
+        action = clap::ArgAction::Append,
+        help = "Define the input field separator"
+    )]
+    pub separator_string: Vec<String>,
 
     #[arg(
         short = 'f',
@@ -191,6 +197,28 @@ fn normalize_awk_args(args: Vec<OsString>) -> Vec<OsString> {
         normalized.push(arg);
     }
     normalized
+}
+
+/// The `-F` and `-v` options in the order the command line gives them, which is the order
+/// they are made in.
+fn cli_assignments(args: &Args, matches: &clap::ArgMatches) -> Vec<CliAssignment> {
+    let indices = |id: &str| -> Vec<usize> {
+        matches
+            .indices_of(id)
+            .map(Iterator::collect)
+            .unwrap_or_default()
+    };
+    let separators = indices("separator_string")
+        .into_iter()
+        .zip(&args.separator_string)
+        .map(|(index, s)| (index, CliAssignment::FieldSeparator(s.clone())));
+    let assignments = indices("assignments")
+        .into_iter()
+        .zip(&args.assignments)
+        .map(|(index, s)| (index, CliAssignment::Assignment(s.clone())));
+    let mut all: Vec<(usize, CliAssignment)> = separators.chain(assignments).collect();
+    all.sort_by_key(|(index, _)| *index);
+    all.into_iter().map(|(_, assignment)| assignment).collect()
 }
 
 /// Writes out what awk printed and has not written yet, and returns `code`. Output that
@@ -248,13 +276,23 @@ where
     T: Into<OsString>,
 {
     let args_vec: Vec<OsString> = normalize_awk_args(args.into_iter().map(Into::into).collect());
-    let parsed_args = match Args::try_parse_from(&args_vec) {
-        Ok(args) => args,
+    let parsed = Args::command()
+        .try_get_matches_from(&args_vec)
+        .and_then(|matches| Ok((Args::from_arg_matches(&matches)?, matches)));
+    let (parsed_args, matches) = match parsed {
+        Ok(parsed) => parsed,
         Err(err) => {
             eprintln!("{err}");
             return if err.use_stderr() { 2 } else { 0 };
         }
     };
+    // gawk's error and status for a `-v` that is not an assignment, before the program
+    // is read; it was passed over.
+    if let Some(bad) = parsed_args.assignments.iter().find(|a| !a.contains('=')) {
+        eprintln!("awk: `{bad}' argument to `-v' not in `var=value' form");
+        return 1;
+    }
+    let assignments = cli_assignments(&parsed_args, &matches);
 
     if !parsed_args.program_files.is_empty() {
         let mut sources = Vec::new();
@@ -306,13 +344,7 @@ where
             Ok(p) => p,
             Err(status) => return status,
         };
-        match interpret_with_eol(
-            program,
-            &parsed_args.arguments,
-            &parsed_args.assignments,
-            parsed_args.separator_string,
-            cr_is_data,
-        ) {
+        match interpret_with_eol(program, &parsed_args.arguments, &assignments, cr_is_data) {
             Ok(code) => finish(code as i32),
             Err(e) => fatal(&e),
         }
@@ -326,8 +358,7 @@ where
         match interpret_with_eol(
             program,
             &parsed_args.arguments[1..],
-            &parsed_args.assignments,
-            parsed_args.separator_string,
+            &assignments,
             cr_is_data,
         ) {
             Ok(code) => finish(code as i32),

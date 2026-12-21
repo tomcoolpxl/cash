@@ -1008,11 +1008,7 @@ fn test_builtin_sprintf_char() {
 #[test]
 #[cfg_attr(miri, ignore)]
 fn test_match_op() {
-    let instructions = vec![
-        OpCode::PushConstant(0),
-        OpCode::PushConstant(1),
-        OpCode::Match,
-    ];
+    let instructions = vec![OpCode::PushConstant(0), OpCode::PushEre(1), OpCode::Match];
     let constant = vec![
         Constant::from("hello"),
         Constant::Regex(Rc::new(Regex::new("e").expect("failed to compile regex"))),
@@ -1025,7 +1021,7 @@ fn test_match_op() {
 fn test_builtin_match() {
     let instructions = vec![
         OpCode::PushConstant(0),
-        OpCode::PushConstant(1),
+        OpCode::PushEre(1),
         OpCode::CallBuiltin {
             function: BuiltinFunction::Match,
             argc: 2,
@@ -1054,7 +1050,7 @@ fn test_builtin_split_with_split_ere() {
     let instructions = vec![
         OpCode::GetGlobal(FIRST_GLOBAL_VAR),
         OpCode::PushConstant(0),
-        OpCode::PushConstant(1),
+        OpCode::PushEre(1),
         OpCode::CallBuiltin {
             function: BuiltinFunction::Split,
             argc: 3,
@@ -1099,7 +1095,7 @@ fn test_builtin_sub() {
         OpCode::PushConstant(0),
         OpCode::Assign,
         OpCode::GlobalScalarRef(FIRST_GLOBAL_VAR),
-        OpCode::PushConstant(1),
+        OpCode::PushEre(1),
         OpCode::PushConstant(2),
         OpCode::CallBuiltin {
             function: BuiltinFunction::Sub,
@@ -1122,7 +1118,7 @@ fn test_builtin_sub_on_record() {
     let instructions = vec![
         OpCode::PushZero,
         OpCode::FieldRef,
-        OpCode::PushConstant(0),
+        OpCode::PushEre(0),
         OpCode::PushConstant(1),
         OpCode::CallBuiltin {
             function: BuiltinFunction::Sub,
@@ -1151,7 +1147,7 @@ fn test_builtin_gsub() {
         OpCode::PushConstant(0),
         OpCode::Assign,
         OpCode::GlobalScalarRef(FIRST_GLOBAL_VAR),
-        OpCode::PushConstant(1),
+        OpCode::PushEre(1),
         OpCode::PushConstant(2),
         OpCode::CallBuiltin {
             function: BuiltinFunction::Gsub,
@@ -1174,7 +1170,7 @@ fn test_builtin_gsub_on_record() {
     let instructions = vec![
         OpCode::PushZero,
         OpCode::FieldRef,
-        OpCode::PushConstant(0),
+        OpCode::PushEre(0),
         OpCode::PushConstant(1),
         OpCode::CallBuiltin {
             function: BuiltinFunction::Gsub,

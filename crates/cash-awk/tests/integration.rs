@@ -370,7 +370,7 @@ fn test_awk_case_mapping() {
 }
 
 #[test]
-fn test_awk_getline_pipe_advances_nr() {
+fn test_awk_getline_pipe_leaves_nr_unchanged() {
     test_awk!(getline_pipe_nr);
 }
 
@@ -7214,6 +7214,226 @@ fn test_awk_open_errors_name_the_system_error() {
     }
 }
 
+// Grammar & compiler conformance: multi-dimensional delete, multi-dimensional
+// `in` inside compound expressions, `printf` with no arguments rejected (not
+// misparsed as `print f`), postfix ++/-- only on lvalues (`1 ++b`), assignment
+// on the RHS of &&/||/comparison, duplicate parameter rejection, RSTART in
+// append optimization, and next/nextfile disallowed in BEGIN/END.
+#[test]
+fn awk_grammar_and_compiler_fixes() {
+    assert_awk_cases(&[
+        // Multi-dimensional delete a[1, 2]
+        (
+            "BEGIN { a[1,2] = \"x\"; a[1,3] = \"y\"; delete a[1,2]; print ((1,2) in a), ((1,3) in a) }",
+            "",
+            "0 1\n",
+        ),
+        // Multi-dimensional `in` inside compound expressions
+        (
+            "BEGIN { a[1,2] = 1; print ((1,2) in a && 1), (!(1,2) in a), ((1,2) in a ? \"Y\" : \"N\"), ((1,2) in a == 1) }",
+            "",
+            "1 0 Y 1\n",
+        ),
+        // Postfix ++/-- must not attach to non-lvalue `1`, so `1 ++b` is `1 (++b)`.
+        ("BEGIN { b = 2; print 1 ++b, b }", "", "13 3\n"),
+        ("BEGIN { b = 2; print 1 --b, b }", "", "11 1\n"),
+        // Assignment on RHS of &&, ||, != (matches POSIX grammar / gawk / mawk)
+        ("gsub(/[a-z]/, \"@\") && $0 = $1", "abc def\n", "@@@\n"),
+        (
+            "BEGIN { one = 0; x = (one != one = 1); print x, one }",
+            "",
+            "1 1\n",
+        ),
+        (
+            "BEGIN { a = 0; b = 0; c = 1; print (1 && b = 0 && c), b }",
+            "",
+            "0 0\n",
+        ),
+        // Append optimization must not reorder RSTART read past match(). gawk prints
+        // 22: it reads RSTART after the call.
+        (
+            "BEGIN { RSTART = 0; RSTART = RSTART match(\"abc\", /b/); print RSTART }",
+            "",
+            "02\n",
+        ),
+    ]);
+
+    // Bare `printf` without arguments must be a syntax error, not `print f`.
+    for bad in [
+        "BEGIN { printf }",
+        "BEGIN { printf() }",
+        // `(1, 2) inx` must not parse as `(1, 2) in x`.
+        "BEGIN { x[1,2] = 1; print (1,2) inx }",
+        // Duplicate parameter names must be rejected.
+        "function f(a, a) { return a } BEGIN { print f(1, 2) }",
+        // `next` and `nextfile` in BEGIN/END must be rejected.
+        "BEGIN { next }",
+        "END { next }",
+        "BEGIN { nextfile }",
+        "END { nextfile }",
+        "function f() { next } BEGIN { f() }",
+        "function f() { nextfile } END { f() }",
+    ] {
+        // Upstream exits 1 on each; cash exits as gawk does, 1 for an error found
+        // while parsing and 2 for a fatal one met while running.
+        let (_, stderr, status) = awk_with_deadline_input(bad, "");
+        assert!(matches!(status, Some(1 | 2)), "bad={bad} stderr={stderr}");
+    }
+}
+
+// Changing RS from a regular expression to one character, or to "", keeps
+// the input the regular expression's reader had read ahead; it was lost.
+#[test]
+fn awk_rs_change_keeps_input_read_ahead() {
+    assert_awk_cases(&[
+        (
+            "BEGIN { RS = \";;\" } NR == 1 { RS = \"\\n\" } { print NR \":\" $0 }",
+            "a;;b\nc\nd\n",
+            "1:a\n2:b\n3:c\n4:d\n",
+        ),
+        (
+            "BEGIN { RS = \";;\" } NR == 1 { RS = \"\" } { print NR \":\" $0 }",
+            "a;;b\nc\n\nd\n",
+            "1:a\n2:b\nc\n3:d\n",
+        ),
+    ]);
+}
+
+// In a UTF-8 locale, invalid UTF-8 bytes must pass through unchanged alongside
+// valid UTF-8 characters (not double-encoded), and concatenated octal escapes
+// in strings and EREs must form raw bytes decoded in the current locale.
+#[test]
+fn awk_utf8_invalid_bytes_and_octal_escapes() {
+    use std::io::Write;
+    let Some(locale) = plib::testing::utf8_locale() else {
+        return;
+    };
+    let bin = plib::testing::get_binary_path("awk");
+
+    let run = |prog: &str, input: &[u8]| {
+        let mut child = std::process::Command::new(&bin)
+            .env("LC_ALL", &locale)
+            .arg(prog)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(input).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "stderr: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        out.stdout
+    };
+
+    // Pass through valid UTF-8 + stray 0xFF byte intact, and match valid UTF-8 on that line.
+    let mixed = b"caf\xc3\xa9 \xff\n";
+    assert_eq!(run("{ print }", mixed), mixed);
+    assert_eq!(
+        run("{ gsub(/café/, \"tea\"); print }", mixed),
+        b"tea \xff\n"
+    );
+
+    // Concatenated octal escapes produce raw UTF-8 bytes in UTF-8 locale (POSIX 85621).
+    assert_eq!(
+        run("BEGIN { s = \"\\303\\251\"; print s, length(s) }", b""),
+        b"\xc3\xa9 1\n"
+    );
+    // And in an ERE, /\303\251/ matches the UTF-8 character é.
+    assert_eq!(
+        run("/\\303\\251/ { print \"matched\" }", "café\n".as_bytes()),
+        b"matched\n"
+    );
+    // Octal value > 0377 wraps to one byte, matching C/gawk/mawk.
+    assert_eq!(run("BEGIN { printf \"%s\", \"\\400\" }", b""), b"\x00");
+}
+
+/// Runs awk with `args`, `input` on standard input: its output, its errors and its status.
+fn awk_args(args: &[&str], input: &str) -> (String, String, Option<i32>) {
+    let mut child = std::process::Command::new(plib::testing::get_binary_path("awk"))
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    if let Err(error) = stdin.write_all(input.as_bytes()) {
+        assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
+    }
+    drop(stdin);
+    let output = child.wait_with_output().unwrap();
+    (
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+        output.status.code(),
+    )
+}
+
+// -v must validate its assignment, reject arrays and invalid FS/RS cleanly
+// (no panic), preserve relative order with -F, allow repeated -F, and stop
+// option parsing at the first operand (upstream's, from ce7607c4). The
+// statuses are gawk's, where upstream exits 1 on each error: 1 for a `-v`
+// without `=` and 2 for a fatal error. Upstream's last check, a command-line
+// argument that is not UTF-8, cannot be made on Windows.
+#[test]
+fn awk_cli_options_and_v_validation() {
+    // Invalid ERE in -v FS= must exit with a diagnostic, never panic.
+    let (_, stderr, status) = awk_args(&["-v", "FS=[[", "BEGIN { print 1 }"], "");
+    assert_eq!(status, Some(2), "stderr: {stderr}");
+    assert!(!stderr.contains("panicked"), "stderr: {stderr}");
+
+    // Malformed -v assignment must be rejected.
+    for (bad, expected) in [("foo", 1), ("1=2", 2), ("=1", 2)] {
+        let (_, stderr, status) = awk_args(&["-v", bad, "BEGIN { print 1 }"], "");
+        assert_eq!(status, Some(expected), "bad={bad} stderr={stderr}");
+    }
+
+    // Assigning a scalar to an array via -v or operand must fail cleanly. gawk
+    // takes `-v ARGV=1` and goes on.
+    let (_, stderr, status) = awk_args(&["-v", "ARGV=1", "BEGIN { print 1 }"], "");
+    assert_eq!(status, Some(2), "stderr: {stderr}");
+    let (_, stderr, status) = awk_args(&["-v", "ENVIRON=1", "BEGIN { print 1 }"], "");
+    assert_eq!(status, Some(2), "stderr: {stderr}");
+    assert!(stderr.contains("array `ENVIRON'"), "stderr: {stderr}");
+    let (_, stderr, status) = awk_args(&["BEGIN { a[1]=1 } { print }", "a=hello", "-"], "");
+    assert_eq!(status, Some(2), "stderr: {stderr}");
+
+    // -F and -v FS= are applied in command-line order; repeated -F keeps the last.
+    let (stdout, stderr, status) = awk_args(&["-F:", "-v", "FS=,", "{ print $1, $2 }"], "a:b,c\n");
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), status),
+        ("a:b c\n", "", Some(0))
+    );
+    let (stdout, stderr, status) = awk_args(&["-v", "FS=,", "-F:", "{ print $1, $2 }"], "a:b,c\n");
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), status),
+        ("a b,c\n", "", Some(0))
+    );
+    let (stdout, stderr, status) = awk_args(&["-F:", "-F,", "{ print $1, $2 }"], "a:b,c\n");
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), status),
+        ("a:b c\n", "", Some(0))
+    );
+
+    // Option parsing stops at the program operand, so hyphen-prefixed arguments
+    // after the program become ARGV operands.
+    let (stdout, stderr, status) =
+        awk_args(&["BEGIN { print ARGC, ARGV[1], ARGV[2] }", "-x", "-v"], "");
+    assert_eq!(
+        (stdout.as_str(), stderr.as_str(), status),
+        ("3 -x -v\n", "", Some(0))
+    );
+
+    // Assigning to a function name via -v must fail cleanly; gawk exits 1.
+    let (_, stderr, status) = awk_args(&["-v", "f=1", "function f() {} BEGIN {}"], "");
+    assert_eq!(status, Some(2), "stderr: {stderr}");
+}
+
 /// What posixutils-rs' tests take from its `plib`, for the tests above: the runner with an
 /// environment, the locale, the option-argument checks. Windows has no `/dev/full`, so
 /// those checks pass by skipping, as `plib` skips them on a host without one.
@@ -7465,4 +7685,50 @@ fn awk_float_width_and_precision_past_65535_as_gawk() {
         "",
         "70003 1.000 0|\n70007 0e+00|\n1|\n70002 -000 01.50|\n70002 1.50e+00   |\n",
     )]);
+}
+
+// POSIX semantics: && and || yield numeric 0/1; standalone /ere/ evaluates to
+// numeric 0/1; cmd | getline leaves NR and FNR unchanged; RS="" with FS="\0"
+// splits on NUL or newline without failing CString regex creation; and
+// close("/dev/stdout") returns -1 when not opened by redirection.
+#[test]
+fn awk_logical_ere_getline_fs_and_close_semantics() {
+    assert_awk_cases(&[
+        // && and || always return numeric 0 or 1 (POSIX Table 3-1).
+        (
+            "BEGIN { print (1 && 5), (1 && \"hi\"), (1 && \"\"), (0 || \"hi\"), (0 || \"\"), (0 || 0) }",
+            "",
+            "1 1 0 1 0 0\n",
+        ),
+        // Standalone /ere/ evaluates to numeric 1 or 0 (POSIX 85654).
+        (
+            "{ split(\"1.0\", a); print (/foo/ == a[1]) }",
+            "foo\n",
+            "1\n",
+        ),
+        ("{ CONVFMT = \"%e\"; print (/foo/ > 0.5) }", "foo\n", "1\n"),
+        (
+            "{ x = /foo/; print (\"foo\" ~ x), (\"1\" ~ x) }",
+            "foo\n",
+            "0 1\n",
+        ),
+        // cmd | getline must not modify NR or FNR (POSIX 85922-85933).
+        (
+            "BEGIN { \"echo a\" | getline x; print x, NR, FNR; close(\"echo a\") }",
+            "",
+            "a 0 0\n",
+        ),
+        // Paragraph mode (RS="") with single-char FS="\0" must not fail regex CString.
+        (
+            "BEGIN { FS = \"\\0\"; RS = \"\" } { print $1, $2 }",
+            "hi\0ho\n\n",
+            "hi ho\n",
+        ),
+        // close("/dev/stdout") returns -1 if never opened via redirection.
+        (
+            "BEGIN { a = close(\"/dev/stdout\"); print \"x\" > \"/dev/stdout\"; b = close(\"/dev/stdout\"); c = close(\"/dev/stdout\"); print a, b, c }",
+            "",
+            "x\n-1 0 -1\n",
+        ),
+    ]);
 }

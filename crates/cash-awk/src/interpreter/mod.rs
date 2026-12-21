@@ -42,7 +42,7 @@ use crate::program::{
 };
 use crate::regex::Regex;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
 use std::iter;
 use std::rc::Rc;
@@ -833,11 +833,8 @@ impl Interpreter {
                 match maybe_next_record {
                     Ok(Some((next_record, _))) => {
                         fields_state = var.assign(maybe_numeric_string(next_record), global_env)?;
-                        // `cmd | getline` advances NR (but not FNR), like
-                        // historical awk; `getline < file` touches neither.
-                        if function == BuiltinFunction::GetLineFromPipe {
-                            self.bump_counter(SpecialVar::Nr, global_env)?;
-                        }
+                        // Neither `cmd | getline` nor `getline < file` counts NR or FNR, as
+                        // gawk 5.4 and POSIX have it; NR counted `cmd | getline` (87e3b020).
                         stack.push_value(1.0)?;
                     }
                     Ok(None) => {
@@ -1140,6 +1137,10 @@ impl Interpreter {
                     let value = stack.pop_scalar_value()?.scalar_as_f64();
                     stack.push_value(-value)?;
                 }
+                OpCode::ToBool => {
+                    let value = stack.pop_scalar_value()?.scalar_as_bool();
+                    stack.push_value(bool_to_f64(value))?;
+                }
                 OpCode::Not => {
                     let value = stack.pop_scalar_value()?.scalar_as_bool();
                     stack.push_value(bool_to_f64(!value))?;
@@ -1433,9 +1434,16 @@ impl Interpreter {
                 OpCode::PushConstant(index) => match self.constants[index as usize].clone() {
                     Constant::Number(num) => stack.push_value(num)?,
                     Constant::String(s) => stack.push_value(AwkString::from(s))?,
+                    // A bare `/ere/` is the number `$0 ~ /ere/` gives, 1 or 0, as POSIX and
+                    // gawk have it: `x = /foo/` made `x` a match that printed as 1 but
+                    // compared as the regex (posixutils 87e3b020).
                     Constant::Regex(ere) => {
-                        stack.push_value(AwkValue::from_ere(ere, &record.record.borrow()))?
+                        stack.push_value(bool_to_f64(ere.matches(&record.record.borrow())))?
                     }
+                },
+                OpCode::PushEre(index) => match &self.constants[index as usize] {
+                    Constant::Regex(ere) => stack.push_value(AwkValue::ere_operand(ere.clone()))?,
+                    _ => return Err("an ERE operand that is not an ERE".to_string()),
                 },
                 OpCode::PushOne => {
                     stack.push_value(1.0)?;
@@ -1604,6 +1612,8 @@ struct MainInput {
     exhausted: bool,
     /// The program's global variables by name, for `var=value` operands.
     globals_by_name: HashMap<String, u32>,
+    /// The names of the program's functions, which an operand cannot assign to.
+    function_names: HashSet<Rc<str>>,
 }
 
 impl MainInput {
@@ -1614,6 +1624,7 @@ impl MainInput {
             opened: false,
             exhausted: false,
             globals_by_name,
+            function_names: HashSet::new(),
         }
     }
 
@@ -1683,11 +1694,11 @@ impl MainInput {
                 continue;
             }
             if let Some((var, value)) = parse_assignment(&arg) {
+                if self.function_names.contains(var) {
+                    return Err(assigned_function_error(var));
+                }
                 if let Some(&global_index) = self.globals_by_name.get(var) {
-                    globals[global_index as usize].get_mut().assign(
-                        maybe_numeric_string(escape_string_contents(value)?),
-                        global_env,
-                    )?;
+                    assign_to_global(globals, (var, global_index), value, global_env)?;
                 }
                 continue;
             }
@@ -1735,32 +1746,81 @@ fn parse_assignment(s: &str) -> Option<(&str, &str)> {
     }
 }
 
+/// A command-line `-F` or `-v` option, kept in command-line order: `-F: -v FS=,` splits
+/// at commas and `-v FS=, -F:` at colons, as in gawk; `-F` was made last, whatever the
+/// order (posixutils-rs ce7607c4).
+pub enum CliAssignment {
+    FieldSeparator(String),
+    Assignment(String),
+}
+
+/// The error for an assignment, on the command line or an operand, to the name of a
+/// function, as gawk words it.
+fn assigned_function_error(var: &str) -> String {
+    format!("function name `{var}' previously defined")
+}
+
+/// Assigns `value` to the global `index`, which must be a scalar: `-v ENVIRON=1` and an
+/// operand `a=1` for an array `a` were taken, and the array lost (posixutils-rs ce7607c4).
+fn assign_to_global(
+    globals: &mut [AwkValueRef],
+    (var, index): (&str, u32),
+    value: &str,
+    global_env: &mut GlobalEnv,
+) -> Result<(), String> {
+    let value = maybe_numeric_string(escape_string_contents(value)?);
+    let target = globals[index as usize].get_mut();
+    target
+        .ensure_value_is_scalar()
+        .map_err(|_| format!("attempt to use array `{var}' in a scalar context"))?;
+    target.assign(value, global_env)?;
+    Ok(())
+}
+
 fn set_globals_with_assignment_arguments(
     interpreter: &mut Interpreter,
     globals: &HashMap<String, u32>,
+    function_names: &HashSet<Rc<str>>,
     global_env: &mut GlobalEnv,
-    assignments: &[String],
+    assignments: &[CliAssignment],
 ) -> Result<(), String> {
-    assignments
-        .iter()
-        .filter_map(|s| parse_assignment(s))
-        .filter_map(|(var, value)| globals.get(var).copied().map(|index| (index, value)))
-        .try_for_each(|(global_index, value)| {
-            let value = escape_string_contents(value)?;
-            interpreter.globals[global_index as usize]
-                .get_mut()
-                .assign(maybe_numeric_string(value), global_env)?;
-            Ok(())
-        })
+    for assignment in assignments {
+        match assignment {
+            CliAssignment::FieldSeparator(separator) => {
+                // POSIX: `-F sepstring` is equivalent to `-v FS=sepstring`, so the
+                // separator undergoes the same escape processing (e.g. `-F '\t'` is a
+                // tab), matching the -v path below.
+                let separator = escape_string_contents(separator)?;
+                interpreter.globals[SpecialVar::Fs as usize]
+                    .get_mut()
+                    .assign(AwkString::from(separator), global_env)?;
+            }
+            CliAssignment::Assignment(text) => {
+                // A `-v` without `=` is refused before the program is read
+                // (`check_assignments`); one with a name that is not a variable's was
+                // passed over.
+                let (var, value) = text.split_once('=').unwrap_or((text, ""));
+                if !is_valid_variable(var) {
+                    return Err(format!("`{var}' is not a legal variable name"));
+                }
+                if function_names.contains(var) {
+                    return Err(assigned_function_error(var));
+                }
+                if let Some(&index) = globals.get(var) {
+                    assign_to_global(&mut interpreter.globals, (var, index), value, global_env)?;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn interpret(
     program: Program,
     args: &[String],
-    assignments: &[String],
-    separator: Option<String>,
+    assignments: &[CliAssignment],
 ) -> Result<i32, String> {
-    interpret_with_eol(program, args, assignments, separator, false)
+    interpret_with_eol(program, args, assignments, false)
 }
 
 /// Like [`interpret`], but with an explicit line-ending mode: when
@@ -1770,8 +1830,7 @@ pub fn interpret(
 pub fn interpret_with_eol(
     program: Program,
     args: &[String],
-    assignments: &[String],
-    separator: Option<String>,
+    assignments: &[CliAssignment],
     cr_is_data: bool,
 ) -> Result<i32, String> {
     let args = iter::once(("0".to_string(), AwkValue::from("awk")))
@@ -1806,24 +1865,18 @@ pub fn interpret_with_eol(
     let mut return_value = 0;
     let mut exiting = false;
 
+    let function_names: HashSet<Rc<str>> =
+        program.functions.iter().map(|f| f.name.clone()).collect();
     set_globals_with_assignment_arguments(
         &mut interpreter,
         &program.globals,
+        &function_names,
         &mut global_env,
         assignments,
     )?;
 
-    if let Some(separator) = separator {
-        // POSIX: `-F sepstring` is equivalent to `-v FS=sepstring`, so the
-        // separator undergoes the same escape processing (e.g. `-F '\t'` is a
-        // tab), matching the -v path above.
-        let separator = escape_string_contents(&separator)?;
-        interpreter.globals[SpecialVar::Fs as usize]
-            .get_mut()
-            .assign(AwkString::from(separator), &mut global_env)?;
-    }
-
     let mut input = MainInput::new(program.globals.clone());
+    input.function_names = function_names;
 
     for action in program.begin_actions {
         let begin_result = interpreter.run(

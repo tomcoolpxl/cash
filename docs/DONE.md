@@ -3848,3 +3848,10 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   line, in 2.5.6 too. The output is read as bytes and each bad one held as U+FFFD, as
   `read` and `$'\xff'` hold it; `${#x}` is Bash's. Keeping the byte itself is the
   open TODO item on strings that are not UTF-8.
+- **posixutils-rs awk's fixes after 0.9.1** (picked by the user 2026-12-21): done, with
+  upstream's tests, gawk deciding each case; the crate's README has the list (item 15).
+  `x = 0 || 3` gave 3, `x = /foo/` kept the regex, `cmd | getline` counted NR,
+  `(1,2) in a && 1` and `1 ++b` were syntax errors, a change of RS from a regex lost the
+  input read ahead, `"\303\251"` was two characters, `-F` was made after `-v FS=`,
+  `-F` twice was refused and a bad `-v` was passed over. Also a last paragraph without
+  a newline, deep recursion, `%a`, and a printf width past 65535 or `INT_MAX`.

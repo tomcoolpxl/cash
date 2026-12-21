@@ -11,6 +11,7 @@
 
 pub use crate::diagnostics::CompilerErrors;
 use crate::diagnostics::{Diagnostic, Kind, syntax_error};
+use crate::interpreter::io::bytes_to_string;
 use crate::program::{
     Action, AwkRule, BuiltinFunction, Constant, DebugInfo, Function, OpCode, Pattern, Program,
     SourceLocation, SpecialVar, VarId,
@@ -433,10 +434,21 @@ fn escape_warning(warning: String) {
 /// The text of a string with its escapes made into what they stand for, as gawk makes
 /// them, with gawk's warnings (`take_escape_warnings`): an escape it has no meaning for is
 /// the character, and `\x` takes at most two hexadecimal digits.
+///
+/// `\ddd` and `\xhh` stand for bytes, as in gawk, so that a run of them is the UTF-8
+/// character it spells: `"\303\251"` is `é`, one character; each was a character of its
+/// own (posixutils-rs 03bf47c2). A byte that makes no UTF-8 character is kept as itself,
+/// as a byte read in the input is, and `\777` wraps to the byte `\377`, as in gawk.
 pub fn escape_string_contents(s: &str) -> Result<Rc<str>, String> {
     let mut result = String::new();
+    // The bytes of the run of byte escapes being read.
+    let mut bytes = Vec::new();
     let mut chars = s.chars().peekable();
     while let Some(c) = chars.next() {
+        let ends_run = !(c == '\\' && chars.peek().is_some_and(is_byte_escape));
+        if ends_run && !bytes.is_empty() {
+            result.push_str(&bytes_to_string(std::mem::take(&mut bytes)));
+        }
         match c {
             '\\' => {
                 // A backslash at the end (`-v 'x=a\'`) stands for itself, as in gawk; it
@@ -466,7 +478,8 @@ pub fn escape_string_contents(s: &str) -> Result<Rc<str>, String> {
                                 None => break,
                             }
                         }
-                        char::from_u32(char_code).ok_or("invalid character".to_string())?
+                        bytes.push((char_code & 0xFF) as u8);
+                        continue;
                     }
                     'x' => {
                         let mut code = None;
@@ -481,10 +494,12 @@ pub fn escape_string_contents(s: &str) -> Result<Rc<str>, String> {
                         }
                         match code {
                             Some(code) => {
-                                char::from_u32(code).ok_or("invalid character".to_string())?
+                                bytes.push((code & 0xFF) as u8);
+                                continue;
                             }
                             None => {
                                 escape_warning("no hex digits in `\\x' escape sequence".into());
+                                result.push_str(&bytes_to_string(std::mem::take(&mut bytes)));
                                 'x'
                             }
                         }
@@ -515,7 +530,14 @@ pub fn escape_string_contents(s: &str) -> Result<Rc<str>, String> {
             other => result.push(other),
         }
     }
+    result.push_str(&bytes_to_string(bytes));
     Ok(result.into())
+}
+
+/// Whether `c`, after a backslash, starts an escape that stands for a byte: `\ddd` or
+/// `\xhh` (a `\x` without digits is an `x`, which ends a run of bytes all the same).
+fn is_byte_escape(c: &char) -> bool {
+    is_octal_digit(*c) || *c == 'x'
 }
 
 fn post_increment(val: &Cell<u32>) -> u32 {
@@ -985,6 +1007,22 @@ impl Compiler {
         index
     }
 
+    /// Makes `operand`, when it is only a regular-expression constant, push it as an
+    /// ERE operand: a regular expression alone stands for its match against $0, 1 or
+    /// 0, which an operand of `~` or of match, sub, gsub, split or gensub does not
+    /// want (posixutils 294e99a7).
+    fn ere_operand(&self, operand: &mut Instructions) {
+        if let [OpCode::PushConstant(index)] = operand.opcodes[..]
+            && matches!(
+                self.constants.borrow().get(index as usize),
+                Some(Constant::Regex(_))
+            )
+            && let Some(first) = operand.opcodes.first_mut()
+        {
+            *first = OpCode::PushEre(index);
+        }
+    }
+
     fn get_var(&self, name: &str, locals: &LocalMap) -> Result<OpCode, String> {
         Ok(match self.variable(name, locals)? {
             Variable::Local(id) => OpCode::GetLocal(id),
@@ -1052,6 +1090,11 @@ impl Compiler {
             Rule::assigned | Rule::print_assigned => {
                 let mut instructions = Instructions::default();
                 self.compile_expr(primary, &mut instructions, locals)?;
+                Ok(Expr::new(ExprKind::Number, instructions))
+            }
+            Rule::multidimensional_in => {
+                let mut instructions = Instructions::default();
+                self.compile_multidimensional_in(primary, &mut instructions, locals)?;
                 Ok(Expr::new(ExprKind::Number, instructions))
             }
             Rule::expr => {
@@ -1253,6 +1296,17 @@ impl Compiler {
                         format!("unknown builtin function '{}'", function.as_str()),
                     )
                 })?;
+                let ere_argument = match fn_info.function {
+                    BuiltinFunction::Match => Some(1),
+                    BuiltinFunction::Sub | BuiltinFunction::Gsub | BuiltinFunction::Gensub => {
+                        Some(0)
+                    }
+                    BuiltinFunction::Split => Some(2),
+                    _ => None,
+                };
+                if let Some(arg) = ere_argument.and_then(|i| args.get_mut(i)) {
+                    self.ere_operand(arg);
+                }
                 if (fn_info.min_args..=fn_info.max_args).contains(&argc) {
                     let (mut instructions, argc) = normalize_builtin_function_arguments(
                         fn_info.function,
@@ -1411,20 +1465,22 @@ impl Compiler {
         match op.as_rule() {
             Rule::and => {
                 instructions.push(
-                    OpCode::JumpIfFalse(rhs.instructions.len() as i32 + 2),
+                    OpCode::JumpIfFalse(rhs.instructions.len() as i32 + 3),
                     op.line_col(),
                 );
                 instructions.extend(rhs.instructions);
+                instructions.push(OpCode::ToBool, op.line_col());
                 instructions.push(OpCode::Jump(2), op.line_col());
                 instructions.push(OpCode::PushZero, op.line_col());
                 return Ok(Expr::new(ExprKind::Number, instructions));
             }
             Rule::or => {
                 instructions.push(
-                    OpCode::JumpIfTrue(rhs.instructions.len() as i32 + 2),
+                    OpCode::JumpIfTrue(rhs.instructions.len() as i32 + 3),
                     op.line_col(),
                 );
                 instructions.extend(rhs.instructions);
+                instructions.push(OpCode::ToBool, op.line_col());
                 instructions.push(OpCode::Jump(2), op.line_col());
                 instructions.push(OpCode::PushOne, op.line_col());
                 return Ok(Expr::new(ExprKind::Number, instructions));
@@ -1456,7 +1512,11 @@ impl Compiler {
             _ => {}
         }
 
-        instructions.extend(rhs.instructions);
+        let mut rhs_instructions = rhs.instructions;
+        if matches!(op.as_rule(), Rule::match_op | Rule::not_match) {
+            self.ere_operand(&mut rhs_instructions);
+        }
+        instructions.extend(rhs_instructions);
         match op.as_rule() {
             Rule::add => {
                 instructions.push(OpCode::Add, op.line_col());
@@ -1780,31 +1840,39 @@ impl Compiler {
                 let expr = self.compile_simple_binary_expr(expr.into_inner(), locals)?;
                 instructions.extend(expr.instructions);
             }
-            Rule::multidimensional_in => {
-                let mut inner = expr.into_inner();
-                let index = inner.child();
-                let array = inner.child();
-                let line_col = array.line_col();
-                let array = array.into_inner();
-                let mut parts = array.clone();
-                let name = parts.child();
-                let is_subarray = parts.next().is_some();
-                self.compile_subscripted(
-                    array,
-                    OpCode::IndexArraySubarray,
-                    line_col,
-                    instructions,
-                    locals,
-                )?;
-                self.compile_array_index(index.into_inner(), instructions, locals)?;
-                // gawk does not name a subarray that is a scalar here.
-                if is_subarray {
-                    instructions.push(OpCode::In, line_col);
-                } else {
-                    instructions.push_using_array(OpCode::In, line_col, name.as_str(), locals);
-                }
-            }
             _ => not_in_grammar(&expr, "binary expression"),
+        }
+        Ok(())
+    }
+
+    /// `(i, j) in a`.
+    fn compile_multidimensional_in(
+        &self,
+        expr: Pair<Rule>,
+        instructions: &mut Instructions,
+        locals: &LocalMap,
+    ) -> Result<(), PestError> {
+        let mut inner = expr.into_inner();
+        let index = inner.child();
+        let array = inner.child();
+        let line_col = array.line_col();
+        let array = array.into_inner();
+        let mut parts = array.clone();
+        let name = parts.child();
+        let is_subarray = parts.next().is_some();
+        self.compile_subscripted(
+            array,
+            OpCode::IndexArraySubarray,
+            line_col,
+            instructions,
+            locals,
+        )?;
+        self.compile_array_index(index.into_inner(), instructions, locals)?;
+        // gawk does not name a subarray that is a scalar here.
+        if is_subarray {
+            instructions.push(OpCode::In, line_col);
+        } else {
+            instructions.push_using_array(OpCode::In, line_col, name.as_str(), locals);
         }
         Ok(())
     }
@@ -2907,10 +2975,20 @@ fn join_continued_lines(text: &str) -> Cow<'_, str> {
 /// regex engine: `\ddd` (one to three octal digits) and `\b`, which is a backspace in
 /// awk but a word boundary in Rust, become `\x{..}`. Everything else,
 /// including `\\` and `\/`, is passed through.
+///
+/// A run of octal escapes is bytes, as in a string (`escape_string_contents`): `/\303\251/`
+/// matches `é`; it matched the two characters U+00C3 U+00A9 (posixutils-rs 03bf47c2).
 fn translate_ere_escapes(ere: &str) -> String {
     let mut out = String::with_capacity(ere.len());
+    let mut bytes = Vec::new();
     let mut chars = ere.chars().peekable();
     while let Some(c) = chars.next() {
+        let ends_run = !(c == '\\' && chars.peek().is_some_and(|c| is_octal_digit(*c)));
+        if ends_run && !bytes.is_empty() {
+            for c in bytes_to_string(std::mem::take(&mut bytes)).chars() {
+                out.push_str(&format!("\\x{{{:x}}}", u32::from(c)));
+            }
+        }
         if c != '\\' {
             out.push(c);
             continue;
@@ -2928,7 +3006,7 @@ fn translate_ere_escapes(ere: &str) -> String {
                         None => break,
                     }
                 }
-                out.push_str(&format!("\\x{{{value:x}}}"));
+                bytes.push((value & 0xFF) as u8);
             }
             Some('b') => {
                 chars.next();
@@ -2941,6 +3019,9 @@ fn translate_ere_escapes(ere: &str) -> String {
             }
             None => out.push('\\'),
         }
+    }
+    for c in bytes_to_string(bytes).chars() {
+        out.push_str(&format!("\\x{{{:x}}}", u32::from(c)));
     }
     out
 }
@@ -3605,11 +3686,7 @@ mod test {
         let (instructions, constants) = compile_expr(r#" "hello" ~ /hello/ "#);
         assert_eq!(
             instructions,
-            vec![
-                OpCode::PushConstant(0),
-                OpCode::PushConstant(1),
-                OpCode::Match
-            ]
+            vec![OpCode::PushConstant(0), OpCode::PushEre(1), OpCode::Match]
         );
         assert_eq!(
             constants,
@@ -3620,6 +3697,28 @@ mod test {
         )
     }
 
+    /// A regular expression that is only the operand of `~` or of match,
+    /// sub, gsub or split is not matched against $0 when pushed; one used
+    /// as a value is.
+    #[test]
+    #[cfg_attr(miri, ignore)]
+    fn ere_operands_are_pushed_without_matching() {
+        let pushes = |expr: &str| {
+            compile_expr(expr)
+                .0
+                .into_iter()
+                .filter(|op| matches!(op, OpCode::PushEre(_) | OpCode::PushConstant(_)))
+                .map(|op| matches!(op, OpCode::PushEre(_)))
+                .collect::<Vec<bool>>()
+        };
+        assert_eq!(pushes("match(\"ab\", /b/)"), [false, true]);
+        assert_eq!(pushes("sub(/b/, \"c\")"), [true, false]);
+        assert_eq!(pushes("gsub((/b/), \"c\", x)"), [true, false]);
+        assert_eq!(pushes("split(\"a b\", a, /b/)"), [false, true]);
+        assert_eq!(pushes("x = /b/"), [false]);
+        assert_eq!(pushes("match(/b/, \"b\")"), [false, false]);
+    }
+
     #[test]
     #[cfg_attr(miri, ignore)]
     fn test_compile_not_match() {
@@ -3628,7 +3727,7 @@ mod test {
             instructions,
             vec![
                 OpCode::PushConstant(0),
-                OpCode::PushConstant(1),
+                OpCode::PushEre(1),
                 OpCode::Match,
                 OpCode::Not
             ]
@@ -3649,8 +3748,9 @@ mod test {
             instructions,
             vec![
                 OpCode::PushConstant(0),
-                OpCode::JumpIfFalse(3),
+                OpCode::JumpIfFalse(4),
                 OpCode::PushConstant(1),
+                OpCode::ToBool,
                 OpCode::Jump(2),
                 OpCode::PushZero,
             ]
@@ -3667,10 +3767,11 @@ mod test {
                 OpCode::PushConstant(0),
                 OpCode::PushConstant(1),
                 OpCode::Lt,
-                OpCode::JumpIfFalse(5),
+                OpCode::JumpIfFalse(6),
                 OpCode::PushConstant(2),
                 OpCode::PushConstant(3),
                 OpCode::Ge,
+                OpCode::ToBool,
                 OpCode::Jump(2),
                 OpCode::PushZero,
             ]
@@ -3693,8 +3794,9 @@ mod test {
             instructions,
             vec![
                 OpCode::PushConstant(0),
-                OpCode::JumpIfTrue(3),
+                OpCode::JumpIfTrue(4),
                 OpCode::PushConstant(1),
+                OpCode::ToBool,
                 OpCode::Jump(2),
                 OpCode::PushOne,
             ]
@@ -3711,10 +3813,11 @@ mod test {
                 OpCode::PushConstant(0),
                 OpCode::PushConstant(1),
                 OpCode::Lt,
-                OpCode::JumpIfTrue(5),
+                OpCode::JumpIfTrue(6),
                 OpCode::PushConstant(2),
                 OpCode::PushConstant(3),
                 OpCode::Ge,
+                OpCode::ToBool,
                 OpCode::Jump(2),
                 OpCode::PushOne,
             ]
@@ -5044,7 +5147,7 @@ mod test {
             vec![
                 OpCode::PushZero,
                 OpCode::FieldRef,
-                OpCode::PushConstant(0),
+                OpCode::PushEre(0),
                 OpCode::PushConstant(1),
                 OpCode::CallBuiltin {
                     function: BuiltinFunction::Gsub,
@@ -5052,7 +5155,7 @@ mod test {
                 },
                 OpCode::Pop,
                 OpCode::GlobalScalarRef(FIRST_GLOBAL_VAR),
-                OpCode::PushConstant(2),
+                OpCode::PushEre(2),
                 OpCode::PushConstant(3),
                 OpCode::CallBuiltin {
                     function: BuiltinFunction::Gsub,
@@ -5082,7 +5185,7 @@ mod test {
                 OpCode::Pop,
                 OpCode::GetGlobal(FIRST_GLOBAL_VAR + 1),
                 OpCode::PushConstant(9),
-                OpCode::PushConstant(10),
+                OpCode::PushEre(10),
                 OpCode::CallBuiltin {
                     function: BuiltinFunction::Split,
                     argc: 3,
@@ -5128,7 +5231,7 @@ mod test {
                 OpCode::Pop,
                 OpCode::PushZero,
                 OpCode::FieldRef,
-                OpCode::PushConstant(20),
+                OpCode::PushEre(20),
                 OpCode::PushConstant(21),
                 OpCode::CallBuiltin {
                     function: BuiltinFunction::Sub,
@@ -5136,7 +5239,7 @@ mod test {
                 },
                 OpCode::Pop,
                 OpCode::GlobalScalarRef(FIRST_GLOBAL_VAR),
-                OpCode::PushConstant(22),
+                OpCode::PushEre(22),
                 OpCode::PushConstant(23),
                 OpCode::CallBuiltin {
                     function: BuiltinFunction::Sub,
