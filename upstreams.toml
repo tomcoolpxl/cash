@@ -57,6 +57,9 @@ version = "0.12.0"
 # its input (38a1e355d, d661a0f86); cp going on after a skipped file (e0e9b79b7), a source
 # ending in `..` (c8912fef9), `-T` (00e4261d4), a drive root (b5223da80); sort's empty
 # output (22d61c385) and a key's own `r` (cba889357); split's short writes (ba2cd75b0).
+# The same day the bundled uu_* crates and uucore moved to 0.13.0 together, and this
+# copy builds on uucore 0.13 (`uio_error!` and `SHELL_ESCAPE_QUOTE` gone upstream).
+reviewed = "0.13.0"
 
 [[upstream]]
 crate = "crates/cash-diffutils"

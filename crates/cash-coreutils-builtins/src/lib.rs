@@ -290,6 +290,13 @@ pub struct CommandOperand {
 /// panic hook once more each time, filled uucore's process-wide message store, and could
 /// `exit(99)` the shell. Parsing needs no messages; uucore gives their ids without it.
 #[must_use]
+#[cfg_attr(
+    not(any(feature = "coreutils.env", feature = "coreutils.timeout")),
+    expect(
+        clippy::missing_const_for_fn,
+        reason = "with neither tool built in, the body is only `None`"
+    )
+)]
 pub fn command_operand(args: &[OsString]) -> Option<CommandOperand> {
     #[cfg(feature = "coreutils.env")]
     if args.first().is_some_and(|name| name == "env") {
@@ -298,12 +305,14 @@ pub fn command_operand(args: &[OsString]) -> Option<CommandOperand> {
     #[cfg(feature = "coreutils.timeout")]
     if args.first().is_some_and(|name| name == "timeout") {
         // `command` takes the rest of the command line, so it is the tail of `args`.
+        // Read raw: uu_timeout 0.13 made it an `OsString` where 0.12 had a `String`,
+        // and a typed read of the wrong type panics, here in the shell's own process.
         let matches = uu_timeout::uu_app().try_get_matches_from(args).ok()?;
         return Some(CommandOperand {
             args: args.to_vec(),
             index: args
                 .len()
-                .checked_sub(matches.get_many::<String>("command")?.len())?,
+                .checked_sub(matches.try_get_raw("command").ok()??.len())?,
             chdir: None,
             path: None,
         });
@@ -319,18 +328,33 @@ pub fn command_operand(args: &[OsString]) -> Option<CommandOperand> {
 fn env_operand(args: &[OsString]) -> Option<CommandOperand> {
     let args = split_env_strings(args)?;
     let matches = uu_env::uu_app().try_get_matches_from(&args).ok()?;
-    let mut path = matches.get_flag("ignore-environment").then(OsString::new);
+    // Every value is read raw, and a flag with `try_`: a typed read of a type uutils has
+    // since changed panics, and this runs in the shell's own process (uu_timeout 0.13
+    // did that to `command`).
+    let mut path = matches
+        .try_get_one::<bool>("ignore-environment")
+        .ok()
+        .flatten()
+        .is_some_and(|&on| on)
+        .then(OsString::new);
     let unsets_path = matches
-        .get_many::<OsString>("unset")
+        .try_get_raw("unset")
+        .ok()
+        .flatten()
         .is_some_and(|mut names| names.any(|name| name.eq_ignore_ascii_case("PATH")));
     if unsets_path {
         path = Some(OsString::new());
     }
-    let chdir = matches.get_one::<OsString>("chdir").cloned();
+    let chdir = matches
+        .try_get_raw("chdir")
+        .ok()
+        .flatten()
+        .and_then(|mut values| values.next_back())
+        .map(OsString::from);
 
     // `vars` takes the rest of the command line once it starts, so its values are the
     // tail of `args`. (clap's own indices count `-o=val` and `-abc` as several words.)
-    let values = matches.get_many::<OsString>("vars")?;
+    let values = matches.try_get_raw("vars").ok()??;
     let first = args.len().checked_sub(values.len())?;
     for (value, index) in values.zip(first..) {
         if value == "-" {
@@ -539,6 +563,20 @@ mod tests {
         assert_eq!(operand(&["env", "-", "prog"]).unwrap().index, 2);
         assert!(operand(&["env", "A=1"]).is_none());
         assert!(operand(&["env"]).is_none());
+    }
+
+    #[test]
+    fn env_values_are_read_raw_whatever_type_uutils_gives_them() {
+        // A typed read of the wrong type panics in the shell's process; uu_timeout 0.13
+        // turned `command` from a `String` into an `OsString`.
+        let op = operand(&["env", "--unset=Path", "-C", "b", "prog"]).unwrap();
+        assert_eq!(op.index, 4);
+        assert_eq!(op.path, Some(OsString::new()));
+        assert_eq!(op.chdir, Some(OsString::from("b")));
+        assert_eq!(
+            operand(&["timeout", "-k", "1", "5", "prog"]).unwrap().index,
+            4
+        );
     }
 
     #[test]

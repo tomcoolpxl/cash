@@ -98,9 +98,12 @@ as it registers the uutils tools it uses unchanged.
     seek takes is the whole file, where a cast wrapped it to a seek past the end; an
     event for a path not followed, or without its new name, changes nothing; a watcher
     that was not started is an error.
-- **`--version` names uutils' 0.12.0** (2026-10-17), as the bundled tools do: uucore's
-  `crate_version!` gave this crate's version, `sort (uutils coreutils) 1.19.0`, a uutils
-  release there never was.
+- **`--version` names uutils' 0.12.0** (2026-10-17), the release these were taken from:
+  uucore's `crate_version!` gave this crate's version, `sort (uutils coreutils) 1.19.0`,
+  a uutils release there never was. Since 2026-12-21 the bundled tools are 0.13.0 and
+  say so, and this crate builds on uucore 0.13 with the 0.13.0 fixes the user picked
+  (`upstreams.toml`); its tools still say 0.12.0, as the rest of 0.13.0's changes to
+  them are not in.
 - **`rm -i` asks in GNU's words** (2026-10-18, found writing rm's man page): `remove
   regular file 'a.txt'?`, as GNU's `rm` asks and the prompts beside it did; uutils
   asked `remove file`. Marked `// cash:`.

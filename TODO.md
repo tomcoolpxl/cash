@@ -29,16 +29,12 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
 entry, VS Code's marks, `agent\bash.exe` for Claude Code, `Usage: tac-usage`, sed,
-tail, cp, sort, split, bc, awk, diffutils, 7z and reedline.
+tail, cp, sort, split, bc, awk, diffutils, 7z, reedline and coreutils 0.13.
 
 1. **cash as Claude Code's Bash**: left, after the release, `& "$dir\cash.exe"
    --agent-bash *> $null` in the bucket's `post_install` (an older cash does not know
    the option), so that Scoop's install makes it as the setup's does.
-2. **The #28 upstreams**, from the research of 2026-12-21 (its notes and probes are in
-   the session's scratch directory, `upstreams/`), each with its test, then the
-   `reviewed` mark moved in `upstreams.toml`:
-   - coreutils 0.13: uucore and the bundled `uu_*` in lockstep; `touch` follows
-     `uu_date`'s `parse_datetime`.
+2. **The #28 upstreams**: done, all of them (docs/DONE.md).
 
 ## The phase before (2026-11-01, done, released as 2.5.0)
 
@@ -545,10 +541,11 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
 - **7z: sevenz-rust2 0.25.0 to 0.29.0's fixes not picked** (2026-12-21, read for the
   #28 upstreams; only the two hang fixes of 8c99eb47b were picked and ported). To
   compare with cash's own reader, writer and extraction, the first two before the rest,
-  being about safety: (1) extraction on Windows refusing an entry name with a drive
-  prefix past its first part (`a/C:x`, which joins to the current directory of C:), a
-  colon, a trailing dot or space, or a device name (`CON`, `nul.txt`), and an entry
-  whose path passes a link or junction already in the destination (619702eda); (2) the
+  being about safety: (1) extraction refusing an entry whose path passes a link or
+  junction already in the destination (619702eda; the same commit's name rules, a drive
+  prefix past the first part such as `a/C:x`, a colon, a trailing dot or space, a device
+  name, cash's `7z x` already has as 7-Zip's `Correct_PathPart`: `_` for each, checked
+  2026-12-21 in `sevenzip/extract.rs`); (2) the
   memory limit covering the header's parsed counts of entries, blocks and sub-streams
   (d181468ae); then the writer storing an encoded header's CRC in its block (9aff1a303,
   cash's reader already checks it), a failed push restoring the writer's position
@@ -556,11 +553,10 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   entry without a stream (8ce11e12f, f222e6d19, 0.25.0). Upstream's new API (limits,
   progress, cancellation, block layout) is not cash's.
 - **reedline: fixes up to 0.54.0 not picked, to check against cash** (2026-12-21, read
-  for the #28 upstreams; #1338, #1236, #1264 and #1280 were ported). First, being about
-  Windows: #1377 clears the console's virtual terminal input flag on entering raw mode,
-  which a program that exits with it set leaves for the whole console (Enter, Backspace
-  and Ctrl-C then do nothing and Left prints `[D`); whether cash's own console handling
-  already resets it is unchecked. Then the painting fixes (#1241 control characters
+  for the #28 upstreams; #1338, #1236, #1264 and #1280 were ported). #1377, clearing the
+  console's virtual terminal input flag a program left set, cash already does before
+  every prompt (`repair_before_prompt` in `cash-win32/src/console.rs`, checked
+  2026-12-21). Left: the painting fixes (#1241 control characters
   shown rather than sent, #1295 a wrapped hint clipped to the screen, #1304 and #1320
   flicker and repaint), #1263 Ctrl-J as a line ending in a pasted batch, and the menu
   fixes (#1261, #1303, #1331, #1359).

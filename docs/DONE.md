@@ -3879,3 +3879,15 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   row (#1338, with #1236's saturating count); Shift+Backspace and other shifted keys
   without a binding of their own did nothing (#1264); Alt-C capitalized one letter where
   it now capitalizes the word, and `bind`'s `capitalize-word` reaches it (#1280).
+- **uutils coreutils 0.13.0 for the bundled tools** (picked by the user 2026-12-21):
+  done. The 65 bundled `uu_*` crates and uucore moved from 0.12.0 together, and
+  `parse_datetime` to 0.17 with `uu_date`; cash's own copies in `cash-uutils` build on
+  uucore 0.13 (`uio_error!` and `QuotingStyle::SHELL_ESCAPE_QUOTE` were gone) and keep
+  naming 0.12.0, the release they came from, with the picked 0.13.0 fixes ported. The
+  release's own changes reach the bundled tools as they are: `date`'s case flags and
+  `%N` width, `ls --time-style` prefixes, `dd`'s `conv=ibm`/`block`/`unblock`, among
+  others (its notes). chrono and a few old dependencies left the build with it. Found
+  by the full test run before it was committed: uu_timeout 0.13 made `command` an
+  `OsString`, and the shell's own reading of it as a `String` (to find the command
+  `timeout` runs) panicked, which would have ended an interactive shell at `timeout 5
+  cmd`; every value is now read raw and every flag with `try_`, for `env` too.

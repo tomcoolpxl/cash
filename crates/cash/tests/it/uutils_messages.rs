@@ -173,7 +173,8 @@ fn the_tools_taken_from_uutils_say_errors_in_gnus_words() {
 #[test]
 fn the_tools_taken_from_uutils_name_the_uutils_release_they_came_from() {
     // `sort --version` said `sort (uutils coreutils) 1.19.0`, cash's version, a uutils
-    // release there never was; the bundled tools say 0.12.0, and so do these now.
+    // release there never was. These name 0.12.0, the release they were taken from, with
+    // the 0.13.0 fixes ported to them; the bundled tools, from crates.io, say 0.13.0.
     for tool in TOOLS {
         let out = run(&format!("{tool} --version"));
         assert_eq!(

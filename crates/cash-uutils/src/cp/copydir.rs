@@ -26,7 +26,6 @@ use uucore::fs::{
     FileInformation, MissingHandling, ResolveMode, canonicalize, path_ends_with_terminator,
 };
 use uucore::show;
-use uucore::uio_error;
 use walkdir::{DirEntry, WalkDir};
 
 use crate::cp::{
@@ -335,9 +334,9 @@ fn copy_direntry(
             // cause us to continue walking the directory?
             match err {
                 CpError::IoErrContext(e, _) if e.kind() == io::ErrorKind::PermissionDenied => {
-                    show!(uio_error!(
-                        e,
-                        "{}",
+                    // uucore 0.13 dropped `uio_error!`; this is what it made.
+                    show!(UIoError::new(
+                        e.kind(),
                         translate!(
                             "cp-error-cannot-open-for-reading",
                             "source" => entry.source_relative.quote()
