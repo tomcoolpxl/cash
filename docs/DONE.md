@@ -3796,3 +3796,11 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   entry on `PATH`, cash remembered no command at all, so `hash netstat` left the table
   empty and six `hash` tests failed under it. Only a hit in a relative entry's directory
   is kept out now; Bash remembers even that one as `sub/tool`, which a `cd` then breaks.
+- **VS Code's shell integration, checked against its own bash script** (picked by the user
+  2026-12-21, for the agents that run commands in VS Code's terminal): done. cash already
+  sent VS Code's OSC 633 marks when `TERM_PROGRAM` is `vscode`; a test on a ConPTY now
+  reads them in order. It found that every command line VS Code was told ended in the
+  Enter that ended it (`E;echo hi\x0a;nonce`), where VS Code's script sends the history
+  entry, which does not, and VS Code and its agents compare it with what they typed: the
+  line's ending is left out now. cash also says `P;IsWindows=True`, as the script does
+  for Git Bash, so that VS Code's command detection allows for ConPTY.

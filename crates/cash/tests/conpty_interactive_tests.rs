@@ -512,6 +512,71 @@ fn conpty_keys_after_enter_reach_the_command_it_runs() {
 }
 
 #[test]
+fn conpty_vs_code_is_told_each_command_its_status_and_the_directory() {
+    // VS Code, and the agents that run commands in its terminal (Copilot, Cline, Roo),
+    // learn where a command starts and ends, what it was and how it ended from its OSC 633
+    // marks, in the order its own bash script sends them: the shell is on Windows and
+    // detects commands richly; the prompt between A and B, with the directory; then the
+    // command line with the session's nonce, C before the output, D with the status.
+    let mut session = ConPtySession::start(
+        &PathBuf::from(CASH),
+        &[
+            "--noprofile",
+            "--norc",
+            "--no-config",
+            "--disable-bracketed-paste",
+            "--disable-color",
+            "--input-backend=basic",
+            "-i",
+        ],
+        Some(&[
+            ("HISTFILE", ""),
+            ("CASH_NO_OFFER", "1"),
+            ("TERM_PROGRAM", "vscode"),
+            ("VSCODE_NONCE", "n0nce"),
+        ]),
+    )
+    .expect("failed to start cash.exe attached to Win32 ConPTY");
+
+    session
+        .expect("\x1b]633;B", Duration::from_secs(10))
+        .expect("no prompt end mark");
+    session.send_line("echo hi; (exit 3)").unwrap();
+    session
+        .expect("\x1b]633;D;3", Duration::from_secs(10))
+        .expect("no command end mark with the status");
+    let output = session.output().to_owned();
+    let at = |needle: &str| {
+        output
+            .find(needle)
+            .unwrap_or_else(|| panic!("no {needle:?} in {output:?}"))
+    };
+    let order = [
+        at("\x1b]633;P;IsWindows=True"),
+        at("\x1b]633;P;HasRichCommandDetection=True"),
+        at("\x1b]633;A"),
+        at("\x1b]633;P;Cwd="),
+        at("\x1b]633;B"),
+        at("\x1b]633;E;echo hi\\x3b (exit 3);n0nce"),
+        at("\x1b]633;C"),
+        at("\x1b]633;D;3"),
+    ];
+    assert!(
+        order.is_sorted(),
+        "marks out of order {order:?} in {output:?}"
+    );
+    assert!(
+        output
+            .get(order[6]..order[7])
+            .is_some_and(|between| between.contains("hi")),
+        "the output is not between C and D: {output:?}"
+    );
+
+    session.send_line("exit 0").unwrap();
+    assert_eq!(session.wait().expect("process did not exit"), 0);
+}
+
+#[test]
 fn conpty_interactive_startup_and_prompt() {
     let mut session = start_interactive_cash();
 

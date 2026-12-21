@@ -67,9 +67,17 @@ impl TerminalIntegration {
 
     /// Returns the terminal escape sequence that should be emitted to initialize terminal
     /// integration.
+    ///
+    /// VS Code is told the shell is on Windows, as its own script tells it for Git Bash: its
+    /// command detection then allows for ConPTY, which can move a mark against the text
+    /// around it.
     fn initialize(&self) -> Cow<'_, str> {
         match self.term.marks {
-            Some(Marks::Osc633) => "\x1b]633;P;HasRichCommandDetection=True\x1b\\".into(),
+            Some(Marks::Osc633) => concat!(
+                "\x1b]633;P;IsWindows=True\x1b\\",
+                "\x1b]633;P;HasRichCommandDetection=True\x1b\\"
+            )
+            .into(),
             Some(Marks::Osc133) | None => "".into(),
         }
     }
@@ -131,7 +139,10 @@ impl TerminalIntegration {
         if self.term.marks != Some(Marks::Osc633) {
             return self.mark('C');
         }
-        let mut escaped_command = osc_633_escape(command);
+        // The line as read ends in the Enter that ended it; VS Code's own script sends the
+        // history entry, which does not, and VS Code and the agents in it compare it with
+        // what they typed. A newline inside a command stays.
+        let mut escaped_command = osc_633_escape(command.trim_end_matches(['\n', '\r']));
         escaped_command.insert_str(0, "\x1b]633;E;");
 
         if let Some(session_nonce) = &self.term.session_nonce {
@@ -236,6 +247,11 @@ mod tests {
         assert_eq!(
             code.pre_exec_command("ls; pwd"),
             "\x1b]633;E;ls\\x3b pwd\x1b\\\x1b]633;C\x1b\\"
+        );
+        // The Enter that ended the line is no part of the command; a newline inside is.
+        assert_eq!(
+            code.pre_exec_command("for x in 1\ndo :; done\r\n"),
+            "\x1b]633;E;for x in 1\\x0ado :\\x3b done\x1b\\\x1b]633;C\x1b\\"
         );
         assert_eq!(code.post_exec_command(0), "\x1b]633;D;0\x1b\\");
     }
