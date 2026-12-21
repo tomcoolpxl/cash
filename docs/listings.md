@@ -56,6 +56,8 @@ request of its own (docs/RELEASING.md, step 8).
 - 2.5.6: <https://github.com/microsoft/winget-pkgs/pull/511475>, opened 2026-12-19, after
   the same Sandbox test, with winget 1.30.320; merged 2 hours 30 minutes after it was
   opened, and in the catalog.
+- 2.6.0: <https://github.com/microsoft/winget-pkgs/pull/513112>, opened 2026-12-21, after
+  the same Sandbox test, with winget 1.30.320, now run by `scripts/winget-sandbox.ps1`.
 
 ## Later: each needs GitHub stars
 
