@@ -609,7 +609,7 @@ dependencies = [
  "grep-matcher",
  "grep-regex",
  "grep-searcher",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "jiff 1.1.1",
  "lscolors",
  "md-5 0.11.0",
@@ -648,7 +648,7 @@ dependencies = [
  "futures",
  "hostname",
  "inherent",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "jiff 1.1.1",
  "normalize-path",
  "pretty_assertions",
@@ -810,7 +810,7 @@ dependencies = [
  "bon",
  "criterion",
  "insta",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "miette",
  "peg",
  "pretty_assertions",
@@ -845,7 +845,7 @@ dependencies = [
  "crossterm",
  "fd-lock",
  "gethostname",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "jiff 1.1.1",
  "nu-ansi-term",
  "pretty_assertions",
@@ -955,7 +955,7 @@ dependencies = [
  "fluent",
  "foldhash",
  "indicatif",
- "itertools 0.15.0",
+ "itertools 0.16.0",
  "itoa",
  "jiff 0.2.41",
  "jiff 1.1.1",
@@ -2609,6 +2609,15 @@ name = "itertools"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8b4baf93f58d4425749ca49a51c50ebab072c5df6994d08fed93541c331481dc"
+dependencies = [
+ "either",
+]
+
+[[package]]
+name = "itertools"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "de7aab33a5f321dcd218eee5771b2b5fab21fcc09c39b40b7e2adb8fd882bfe8"
 dependencies = [
  "either",
 ]
