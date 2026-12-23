@@ -57,7 +57,7 @@ regex = { workspace = true }
 # cp
 walkdir = "2.5.0"
 # cat, mv, cp
-windows-sys = { version = "0.61", default-features = false, features = [
+windows-sys = { version = "0.101", default-features = false, features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Storage_FileSystem",
