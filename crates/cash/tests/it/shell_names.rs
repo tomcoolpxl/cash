@@ -37,6 +37,24 @@ fn a_sh_shebang_is_posix_and_a_bash_one_is_not() {
     );
 }
 
+/// A name with a drive in it, `a:` or `C:prog`, is no file in a `PATH` directory. Each
+/// directory was asked for it, and joining a directory and `C:prog` gives `C:prog`, so the
+/// search looked on that drive: `a:` hung the shell on a floppy with a damaged disk, once for
+/// every directory and extension, and `C:prog` ran a `prog.bat` from the working directory,
+/// which is not on `PATH`.
+#[test]
+fn a_name_with_a_drive_is_not_looked_for_on_path() {
+    let scratch = Scratch::new("drive-name");
+    std::fs::write(scratch.join("prog.bat"), "@echo ran\r\n").unwrap();
+    let drive: String = scratch.path().to_str().unwrap().chars().take(2).collect();
+    let out = run_in(
+        scratch.path(),
+        &format!("{drive}prog; echo \"status $?\"; type -P {drive}prog || echo none"),
+    );
+    assert_eq!(out.stdout, "status 127\nnone", "{}", out.stderr);
+    assert!(out.stderr.contains("command not found"), "{}", out.stderr);
+}
+
 #[test]
 fn bash_and_sh_are_their_own_names() {
     let out = run(r#"bash -c 'echo "$0"'; sh -c 'echo "$0"'; bash -c 'bash -c "echo \$0"'"#);

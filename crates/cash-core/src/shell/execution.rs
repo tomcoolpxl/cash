@@ -423,6 +423,7 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         if name.is_empty()
             || script.is_absolute()
             || crate::sys::fs::contains_path_separator(name)
+            || !crate::pathsearch::can_be_in_a_directory(script)
             || self.absolute_path(script).exists()
         {
             return None;

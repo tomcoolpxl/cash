@@ -3945,3 +3945,12 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   `kill_term`'s PowerShell form, shown. The console's window is now hidden (it still
   has one, which the font and key tests need), and the form is a transparent tool window
   off the screen, still a main window as `kill` finds one.
+- **`a:` at the prompt no longer hangs** (2026-12-24, the user typed `a:` with a damaged
+  floppy in the USB drive): a command name with no `/` is looked for in each `PATH`
+  directory, and joining a directory and `a:` gives `a:` itself, so every directory and
+  every `PATHEXT` extension was a read of drive A:, each retried by the driver; `C:prog`
+  ran a `prog.bat` from the working directory. A name with a `:` is no file in a
+  directory and is no longer looked for there (`command not found` at once); a script
+  operand to `cash` likewise. The prompt's highlighting leaves a command word on a
+  removable drive (floppy, USB stick, optical) neutral, as it did one on the network,
+  instead of asking the drive on each keystroke.

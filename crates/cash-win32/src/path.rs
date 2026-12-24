@@ -398,6 +398,20 @@ pub fn is_on_network(path: &Path) -> bool {
         && crate::sysinfo::is_network_drive(Path::new(&format!("{}:\\", bytes[0] as char)))
 }
 
+/// Whether an absolute path is on a removable drive: a floppy, a USB stick, a disc.
+///
+/// A damaged floppy or a scratched disc holds each question asked of it for minutes
+/// while the driver retries the reads.
+#[must_use]
+pub fn is_on_removable_drive(path: &Path) -> bool {
+    let text = path.to_string_lossy();
+    let bytes = text.as_bytes();
+    bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && crate::sysinfo::is_removable_drive(Path::new(&format!("{}:\\", bytes[0] as char)))
+}
+
 /// The UNC form (`\\server\share\dir`) of a path on a mapped network drive.
 ///
 /// An elevated process can reach that one: drive letters are mapped per logon, and the

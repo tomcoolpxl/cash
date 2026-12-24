@@ -608,6 +608,21 @@ pub fn is_network_drive(root: &std::path::Path) -> bool {
     unsafe { GetDriveTypeW(root.as_ptr()) == DRIVE_REMOTE }
 }
 
+/// Whether a drive root identifies a removable drive: a floppy, a USB stick, a disc.
+///
+/// Asking for the type does not touch the disk in it.
+#[must_use]
+pub fn is_removable_drive(root: &std::path::Path) -> bool {
+    use windows_sys::Win32::Storage::FileSystem::GetDriveTypeW;
+
+    const DRIVE_REMOVABLE: u32 = 2;
+    const DRIVE_CDROM: u32 = 5;
+    let root = to_wide_nul(root);
+    // SAFETY: the drive root is NUL-terminated and valid for the call.
+    let kind = unsafe { GetDriveTypeW(root.as_ptr()) };
+    matches!(kind, DRIVE_REMOVABLE | DRIVE_CDROM)
+}
+
 /// Total and free bytes on the volume holding `path`.
 #[must_use]
 pub fn disk_usage(path: &std::path::Path) -> Option<(u64, u64)> {

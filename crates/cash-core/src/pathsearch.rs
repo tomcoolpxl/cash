@@ -179,8 +179,13 @@ where
     N: AsRef<Path>,
 {
     let own = cash_as_shell(filename.as_ref());
+    let paths = if can_be_in_a_directory(filename.as_ref()) {
+        paths.collect()
+    } else {
+        VecDeque::new()
+    };
     ExecutablePathSearch {
-        paths: paths.collect(),
+        paths,
         filename,
         extensions,
         own,
@@ -203,6 +208,17 @@ fn cash_as_shell(name: &Path) -> Option<PathBuf> {
         return std::env::current_exe().ok();
     }
     None
+}
+
+/// Whether a file of the name `name` can be in a directory, to be looked for in `PATH`'s.
+///
+/// A name with a `:` cannot: Windows reads `a:` and `a:prog` as on drive A:, and
+/// `dir.join` of such a name is the name itself, so each `PATH` directory looked on that
+/// drive, once for every `PATHEXT` extension. `a:` typed at the prompt hung the shell on a
+/// floppy drive whose disk Windows retries, and `C:prog` ran a `prog` from the process's
+/// directory on C:. `foo:bar` would be a stream of `foo`, which no program is.
+pub(crate) fn can_be_in_a_directory(name: &Path) -> bool {
+    !name.as_os_str().to_string_lossy().contains(':')
 }
 
 /// Whether running `name` starts cash itself rather than searching `PATH` (D7).
@@ -256,6 +272,9 @@ where
     // wants one should be using anyway.
     if let Some(own) = cash_as_shell(filename.as_ref()) {
         return Some(own);
+    }
+    if !can_be_in_a_directory(filename.as_ref()) {
+        return None;
     }
 
     let mut first_non_executable = None;

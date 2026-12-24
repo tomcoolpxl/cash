@@ -475,10 +475,12 @@ impl<'a, SE: cash_core::ShellExtensions> Highlighter<'a, SE> {
 
         if cash_core::sys::fs::contains_path_separator(&command) {
             // One look at a local file is cheap; on the network it can wait on a server,
-            // for seconds when it is offline, on every keystroke (PI-10, D59). Such a
-            // word stays neutral.
+            // for seconds when it is offline, on every keystroke (PI-10, D59); on a
+            // floppy with a damaged disk, for minutes. Such a word stays neutral.
             let absolute = self.shell.absolute_path(std::path::Path::new(&command));
-            if cash_win32::path::is_on_network(&absolute) {
+            if cash_win32::path::is_on_network(&absolute)
+                || cash_win32::path::is_on_removable_drive(&absolute)
+            {
                 CommandType::Unknown
             } else if self.shell.is_runnable_path(&command) {
                 CommandType::External
