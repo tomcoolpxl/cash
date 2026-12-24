@@ -25,7 +25,7 @@ unicode-width = { workspace = true }
 # `zone`: times in the zone `TZ` names, from the time zone database it carries.
 jiff = { workspace = true }
 vte = { version = "0.15", optional = true }
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Gdi",
