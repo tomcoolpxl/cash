@@ -455,6 +455,15 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
 
 ## Found along the way
 
+- **The machine PATH has an entry with a stray quote** (2026-12-30): `C:\Program Files
+  (x86)\Windows Kits\10\Microsoft Application Virtualization\Sequencer"`, from the
+  Windows SDK. Go splits PATH honouring quotes, so every entry after it is lost to a Go
+  program: VHS said ffmpeg was not installed. `scripts/render-demos.ps1` now drops quotes
+  from PATH entries; the entry itself is the user's to fix (machine PATH, elevated).
+  Not checked: what cash's own PATH search makes of it.
+- **render-demos.ps1 still asks for ttyd and chrome** (2026-12-30): VHS 2.0 runs the
+  shell itself and draws the text, with no browser; the script's header and its check
+  of tools describe VHS 0.12's needs.
 - **Test runs opened windows once, and not again** (2026-12-21): the user saw windows
   come and go while the `it` tests and cash-win32's ran, each test alone, under a
   watcher of new visible windows (the bisect of that day): about 50 windows from the

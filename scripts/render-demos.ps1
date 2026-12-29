@@ -15,6 +15,12 @@ $demos = Join-Path $root 'assets\demos'
 # VHS takes the first `chrome` on PATH, else Edge. Edge's process hands off to another
 # as it starts, which VHS 0.12 takes for a crash; Scoop's chromium ships a chrome.exe
 # that stays, so it goes first on this script's PATH.
+#
+# VHS is a Go program, and Go splits PATH honouring quotes: one entry with a stray `"`
+# (the Windows SDK's App-V Sequencer leaves one in the machine PATH) makes every entry
+# after it one long name, and VHS then says ffmpeg is not installed. Quotes in PATH
+# entries are no part of a directory's name, so they go.
+$env:PATH = (($env:PATH -split ';') | ForEach-Object { $_ -replace '"', '' }) -join ';'
 $chromium = Join-Path $HOME 'scoop\apps\chromium\current'
 if (Test-Path (Join-Path $chromium 'chrome.exe')) { $env:PATH = "$chromium;$env:PATH" }
 foreach ($tool in 'vhs', 'ttyd', 'ffmpeg', 'gifsicle', 'cash', 'chrome') {
