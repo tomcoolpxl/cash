@@ -338,24 +338,58 @@ impl Game {
             }
         }
 
-        // Shots, and what they hit.
+        self.move_shots_and_hit(dt);
+
+        for p in &mut self.particles {
+            p.x += p.vx * dt;
+            p.y += p.vy * dt;
+            p.vy += 30.0 * dt;
+            p.age += dt;
+        }
+        self.particles.retain(|p| p.age < p.life);
+
+        if self.enemies.iter().all(|e| !e.alive) {
+            self.enemy_shots.clear();
+            self.next_wave();
+        }
+    }
+
+    /// Moves the shots, and settles what they hit on the way.
+    ///
+    /// A shot covers the whole stretch it moved this frame: at 12 frames a second it
+    /// moves 10 pixels a frame, more than an enemy is high, and tested only where it
+    /// stopped it went below an enemy in one frame and above it the next, straight
+    /// through. What it covers is tested against the rows the enemy is drawn on. Testing
+    /// against where the enemy is now is enough: a hit at the start of the frame was
+    /// settled at the end of the last, and a diving enemy moves toward the shot.
+    fn move_shots_and_hit(&mut self, dt: f32) {
         for shot in self.shots.iter_mut().chain(self.enemy_shots.iter_mut()) {
             shot.y += shot.vy * dt;
         }
-        let height = self.height;
-        self.shots.retain(|s| s.y > -3.0);
-        self.enemy_shots.retain(|s| s.y < height + 3.0);
 
         let mut hits = Vec::new();
         self.shots.retain(|shot| {
+            // Drawn three pixels long, from its top down; moving up.
+            let column = shot.x.round() as i32;
+            let top = shot.y.round() as i32;
+            let bottom = (shot.y - shot.vy * dt).round() as i32 + 2;
             let hit = self.enemies.iter().position(|e| {
-                e.alive && (shot.x - e.x).abs() <= 5.5 && (shot.y - e.y).abs() <= 3.5
+                let sprite = &DRONE[0];
+                let left = e.x.round() as i32 - sprite.width() / 2;
+                let rows_top = e.y.round() as i32 - sprite.height() / 2;
+                e.alive
+                    && (left..left + sprite.width()).contains(&column)
+                    && top < rows_top + sprite.height()
+                    && bottom >= rows_top
             });
             if let Some(i) = hit {
                 hits.push(i);
             }
             hit.is_none()
         });
+        let height = self.height;
+        self.shots.retain(|s| s.y > -3.0);
+
         for i in hits {
             let (x, y, kind, state) = {
                 let e = &self.enemies[i];
@@ -377,10 +411,14 @@ impl Game {
 
         if self.respawn.is_none() && !self.over && self.shielded == 0.0 {
             let (px, py) = (self.player_x, self.player_y());
-            let shot_hit = self
-                .enemy_shots
-                .iter()
-                .position(|s| (s.x - px).abs() <= 4.5 && (s.y - py).abs() <= 3.0);
+            // The same for an enemy's shot, two pixels long and moving down, against
+            // the ship's rows; across, the ship is forgiving and its wing tips are not hit.
+            let rows_top = py.round() as i32 - PLAYER.height() / 2;
+            let shot_hit = self.enemy_shots.iter().position(|s| {
+                let top = (s.y - s.vy * dt).round() as i32;
+                let bottom = s.y.round() as i32 + 1;
+                (s.x - px).abs() <= 4.5 && top < rows_top + PLAYER.height() && bottom >= rows_top
+            });
             let ram = self
                 .enemies
                 .iter()
@@ -403,19 +441,7 @@ impl Game {
                 }
             }
         }
-
-        for p in &mut self.particles {
-            p.x += p.vx * dt;
-            p.y += p.vy * dt;
-            p.vy += 30.0 * dt;
-            p.age += dt;
-        }
-        self.particles.retain(|p| p.age < p.life);
-
-        if self.enemies.iter().all(|e| !e.alive) {
-            self.enemy_shots.clear();
-            self.next_wave();
-        }
+        self.enemy_shots.retain(|s| s.y < height + 3.0);
     }
 
     fn explode(&mut self, x: f32, y: f32, count: usize) {
@@ -471,5 +497,144 @@ impl Game {
             };
             canvas.set(p.x.round() as i32, p.y.round() as i32, colour);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A game with one enemy, at 80, 40, and a frame as long as one at 12 frames a
+    /// second, which `update` cuts to 0.05 s.
+    fn one_enemy() -> Game {
+        let mut game = Game::new(160, 96, 7);
+        for e in &mut game.enemies {
+            e.alive = false;
+        }
+        let e = &mut game.enemies[0];
+        (e.alive, e.x, e.y) = (true, 80.0, 40.0);
+        game
+    }
+
+    const FRAME: f32 = 0.05;
+
+    /// A shot that ends one frame just below the enemy and the next just above it, 10
+    /// pixels on, went straight through it.
+    #[test]
+    fn a_shot_hits_an_enemy_it_would_jump_over() {
+        let mut game = one_enemy();
+        game.shots.push(Shot {
+            x: 80.0,
+            y: 43.6,
+            vy: -SHOT_SPEED,
+        });
+        game.move_shots_and_hit(FRAME);
+        assert!(!game.enemies[0].alive, "the shot went through");
+        assert!(game.shots.is_empty());
+        assert_eq!(game.score, 150);
+    }
+
+    /// A shot drawn over an enemy's rows hits it, where the box it was tested against was
+    /// smaller than the picture. No time passes, so nothing moves.
+    #[test]
+    fn a_shot_drawn_on_an_enemy_hits_it() {
+        let mut game = one_enemy();
+        game.shots.push(Shot {
+            x: 80.0,
+            y: 35.5,
+            vy: -SHOT_SPEED,
+        });
+        game.move_shots_and_hit(0.0);
+        assert!(
+            !game.enemies[0].alive,
+            "drawn on rows 36 to 38, the enemy's 37 to 42"
+        );
+    }
+
+    /// A shot beside the enemy, or still under it at the end of the frame, misses.
+    #[test]
+    fn a_shot_that_does_not_reach_an_enemy_misses() {
+        let mut game = one_enemy();
+        for (x, y) in [(86.0, 44.0), (80.0, 53.5)] {
+            game.shots.push(Shot {
+                x,
+                y,
+                vy: -SHOT_SPEED,
+            });
+        }
+        game.move_shots_and_hit(FRAME);
+        assert!(game.enemies[0].alive);
+        assert_eq!(game.shots.len(), 2);
+    }
+
+    /// An enemy's shot that steps over the ship in one frame hits it.
+    #[test]
+    fn an_enemy_shot_hits_the_ship_it_would_jump_over() {
+        let mut game = one_enemy();
+        let (px, py) = (game.player_x, game.player_y());
+        game.enemy_shots.push(Shot {
+            x: px,
+            y: py - 3.6,
+            vy: 150.0,
+        });
+        game.move_shots_and_hit(FRAME);
+        assert_eq!(game.lives, 2, "the shot went through the ship");
+        assert!(game.enemy_shots.is_empty());
+    }
+
+    /// Where a shot is drawn against an enemy's picture: -1 below it, 0 on it, 1 above
+    /// it, `None` beside it.
+    fn against(shot: &Shot, e: &Enemy) -> Option<i32> {
+        let (column, top) = (shot.x.round() as i32, shot.y.round() as i32);
+        let left = e.x.round() as i32 - DRONE[0].width() / 2;
+        let rows_top = e.y.round() as i32 - DRONE[0].height() / 2;
+        (left..left + DRONE[0].width()).contains(&column).then(|| {
+            if top >= rows_top + DRONE[0].height() {
+                -1
+            } else if top + 2 < rows_top {
+                1
+            } else {
+                0
+            }
+        })
+    }
+
+    /// The demo at 12 frames a second, a minute of it, as the README's clip has it: no
+    /// shot is below an enemy in one frame and above the same enemy in the next.
+    #[test]
+    fn no_shot_flies_through_an_enemy() {
+        let mut game = Game::new(160, 96, 42);
+        let keys = Keys::default();
+        let now = Instant::now();
+        for frame in 0..1200 {
+            let below: Vec<(f32, usize)> = game
+                .shots
+                .iter()
+                .flat_map(|s| {
+                    game.enemies
+                        .iter()
+                        .enumerate()
+                        .filter(|(_, e)| e.alive && against(s, e) == Some(-1))
+                        .map(|(i, _)| (s.x, i))
+                })
+                .collect();
+            let wave = game.wave;
+            game.update(FRAME, &keys, now, true);
+            if game.wave != wave {
+                continue;
+            }
+            for s in &game.shots {
+                // A shot's x never changes: it names the shot.
+                for &(_, i) in below.iter().filter(|(x, _)| x.to_bits() == s.x.to_bits()) {
+                    let e = &game.enemies[i];
+                    assert!(
+                        !(e.alive && against(s, e) == Some(1)),
+                        "frame {frame}: the shot at x {} flew through enemy {i}",
+                        s.x
+                    );
+                }
+            }
+        }
+        assert!(game.score > 0);
     }
 }

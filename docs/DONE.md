@@ -3954,3 +3954,11 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   operand to `cash` likewise. The prompt's highlighting leaves a command word on a
   removable drive (floppy, USB stick, optical) neutral, as it did one on the network,
   instead of asking the drive on each keystroke.
+- **sextant's shots no longer fly through enemies** (2026-12-29, the user saw it in the
+  README's clip): a shot was tested for a hit only where it stopped each frame, against a
+  box seven pixels high; at the clip's 12 frames a second it moves 10 pixels a frame, so
+  it could stop below an enemy in one frame and above it the next. A shot now covers the
+  whole stretch it moved, tested against the rows the enemy is drawn on (the box was also
+  smaller than the picture, so a shot could be drawn on an enemy and miss); an enemy's
+  shot against the ship likewise. A test plays a minute of the demo at 12 frames a second
+  and fails on a shot below an enemy one frame and above it the next.
