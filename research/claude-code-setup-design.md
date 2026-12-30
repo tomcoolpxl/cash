@@ -1,6 +1,7 @@
 # Claude Code as a setup option
 
-Written 2026-12-30, after the agent guard (2.7.0). Status: a design for a pick list, nothing built.
+Written 2026-12-30, after the agent guard (2.7.0). Status: built the same day; the record of
+what was built is in `docs/decisions.md` and `docs/DONE.md`.
 
 ## The gap
 
