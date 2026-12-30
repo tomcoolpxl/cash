@@ -91,7 +91,7 @@ indent = "0.1.1"
 insta = "1.47.1"
 itertools = "0.16.0"
 jiff = "1.1.1"
-mimalloc = { version = "0.1", default-features = false }
+mimalloc = { version = "3.7", default-features = false }
 nu-ansi-term = "0.50.3"
 pretty_assertions = "1.4.1"
 proptest = "1"
