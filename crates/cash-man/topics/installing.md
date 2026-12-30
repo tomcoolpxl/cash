@@ -9,10 +9,10 @@ see: config keys ls which
 installs cash for your account alone: no administrator, no UAC prompt. It puts the files
 in `%LOCALAPPDATA%\Programs\cash\X.Y.Z\`, points the `current` directory beside them at that
 version, puts `current` on your PATH so `cash` is a command everywhere, adds the Windows
-Terminal profile and a Start-menu entry, makes `current\agent\bash.exe` for Claude Code
-(`help agents`), and writes the starter `~/.bashrc` the first time. The Start-menu entry
-opens Windows Terminal with the cash profile (cash in a console window on a Windows
-without Terminal). The options:
+Terminal profile and a Start-menu entry, makes `bash.exe` and `sh.exe` in `current\agent`
+for Claude Code and for the programs cash starts (`help agents`), and writes the starter
+`~/.bashrc` the first time. The Start-menu entry opens Windows Terminal with the cash
+profile (cash in a console window on a Windows without Terminal). The options:
 
 - **Make the tools programs on PATH**, on by default: `ls.exe`, `sed.exe`, `awk.exe` and
   the rest in `%LOCALAPPDATA%\Programs\cash\bin`, first on your user PATH, so editors,
@@ -88,7 +88,8 @@ releases page; a portable cash does not replace itself.
   command marks on. Restart Terminal if it does not show. `cash --remove-terminal-profile`
   takes it out; the uninstall does that too.
 - `cash --agent-bash`: `current\agent\bash.exe`, cash by the name Claude Code takes for
-  its Bash (`help agents`), in a directory that is not on PATH.
+  its Bash (`help agents`), and `sh.exe` beside it. The directory is not on Windows' PATH;
+  cash puts it first on its own, so the programs it starts get cash for `sh` and `bash`.
 - `cash --claude-code --if-installed`: only when Claude Code is on the machine (a
   `~/.claude` directory, `claude` on PATH, or `~/.local/bin/claude.exe`), Claude Code's
   `settings.json` names that link as its Bash. `cash --remove-claude-code` takes it out;
@@ -99,8 +100,9 @@ releases page; a portable cash does not replace itself.
   nor `~/.cashrc`, a starter `~/.bashrc` with a prompt, aliases and history settings.
   `cash --init-rc` writes it again by hand.
 
-`cash doctor` checks the result: that `sh`, `bash` and `cash` reach cash, which Windows
-programs a builtin hides, whether the tool links are current, and what is worth adding.
+`cash doctor` checks the result: that programs started from cash get cash for `sh` and
+`bash`, which Windows programs a builtin hides, whether the tool links are current, and
+what is worth adding.
 
 ## Optional, once
 

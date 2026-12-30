@@ -465,6 +465,26 @@ those rules. Turned down: the C runtime's encoding for every program, which Cygw
   in Windows' environment is reported and left, since it wins for the desktop app and
   cash did not put it there; an existing value is replaced and printed. The design, with
   its sources, is `research/claude-code-setup-design.md`.
+- **The shells directory is first on PATH inside cash** (the user, 2026-12-30): a
+  program started from cash (node, python, make) that starts `sh` or `bash` by name
+  searches PATH itself, where the machine PATH comes before the user PATH in every
+  process, so `bash` found WSL's `C:\Windows\System32\bash.exe` and `sh` nothing (36 PXL
+  Classroom tests failed on this alone), while `cash doctor` reported cash's own lookup
+  as "ahead of WSL's bash.exe". A link in the tools directory cannot fix `bash`: the
+  user PATH always comes after System32. Git Bash's model was picked: `agent\` holds
+  `sh.exe` beside `bash.exe`, both links to cash, and cash puts that directory first on
+  PATH for itself and so for every program it starts, in every mode; from PowerShell or
+  Explorer nothing changes and WSL's `bash.exe` stays theirs, which keeps the earlier
+  rule that no `bash.exe` of cash's goes on the user PATH. One program is out of reach:
+  Python's `subprocess` leaves the search to `CreateProcess`, which looks in System32
+  before PATH, so a bare `bash` from Python is WSL's from cash as from Git Bash (`sh`
+  and `shutil.which("bash")` are cash). The heredoc guard narrowed with it: a
+  `bash -c` that node or make starts by name is now `agent\bash.exe` too, so the guard
+  holds only for a `bash.exe` started by its path, as Claude Code starts it. Turned down: the whole tools
+  directory first (Windows' `find`, `sort`, `where` and `ping` would give way to cash's
+  for every child, and it needs the links on), and `sh.exe` alone with no PATH change
+  (fixes `sh` everywhere but leaves `bash` with WSL). The doctor line now reports what a
+  PATH-searching program finds.
 
 ## 4. Processes, jobs and signals
 

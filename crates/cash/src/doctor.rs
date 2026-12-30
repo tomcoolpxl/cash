@@ -510,35 +510,98 @@ fn check_userland(
     }
 }
 
-/// `sh`, `bash` and `cash` are this cash, whatever PATH holds (D7). The rule is
-/// unconditional and lives in command resolution, so the line names what it takes
-/// precedence *over* — which on a bare Windows PATH is `C:\WINDOWS\system32\bash.exe`,
-/// the WSL launcher. A script that reached that would silently continue under Linux. A
-/// `cash.exe` on PATH is not named: it is cash too.
+/// What a program started from cash (node, make) gets when it looks on PATH for `sh` or
+/// `bash`. Command resolution makes both this cash in a cash script, whatever PATH
+/// holds (D7), but such a program searches PATH itself, where a bare Windows has the WSL
+/// launcher for `bash`, which goes on under Linux, and nothing for `sh`. cash puts its shells
+/// directory ([`crate::agent_bash`]) first on PATH as it starts, for them. A program that
+/// leaves the search to `CreateProcess` (Python's `subprocess`) is beyond that: Windows
+/// looks in System32 before PATH, so its `bash` is WSL's from Git Bash too.
 fn check_shells(findings: &mut Vec<Finding>, entries: &[PathBuf], pathext: &[String], cwd: &Path) {
-    let ahead: Vec<String> = ["sh", "bash"]
-        .into_iter()
-        .filter_map(|shell| {
-            let found = resolve(shell, entries, pathext, cwd)?;
-            let target = found.target();
-            Some(if shell == "bash" && is_system32(target) {
-                "WSL's bash.exe".to_owned()
-            } else {
-                shown(target)
-            })
-        })
-        .collect();
-    let mut text = "sh, bash and cash start this cash".to_owned();
-    if !ahead.is_empty() {
-        text.push_str(", ahead of ");
-        text.push_str(&join_and(&ahead));
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let directory = crate::agent_bash::stable_directory(&exe);
+    // A window open since before an upgrade runs the old cash, and `current` has the new.
+    let current = directory.with_file_name("cash.exe");
+    let is_cash = |path: &Path| {
+        cash_win32::fs::same_file(path, &exe) || cash_win32::fs::same_file(path, &current)
+    };
+
+    // Run from PowerShell or cmd, whose PATH a cash window does not have as it is: with the
+    // directory first, as that window's cash puts it.
+    let from_cash = cash_win32::facts::parent_pid()
+        .and_then(cash_win32::process::image_path)
+        .is_some_and(|parent| is_cash(&parent));
+    let mut searched = entries.to_vec();
+    if !from_cash && let Some(first) = cash_win32::install_layout::shells_directory(&exe) {
+        searched.insert(0, first);
     }
-    findings.push(Finding::ok(text));
+
+    let others: Vec<(&str, Option<PathBuf>)> = ["bash", "sh"]
+        .into_iter()
+        .map(|shell| {
+            let found = resolve(shell, &searched, pathext, cwd);
+            (shell, found.map(|found| found.target().to_path_buf()))
+        })
+        .filter(|(_, found)| !found.as_deref().is_some_and(is_cash))
+        .collect();
+    let made = cash_win32::install_layout::SHELL_NAMES
+        .iter()
+        .all(|name| is_cash(&directory.join(name)));
+    let place = made.then(|| {
+        let listed = searched
+            .iter()
+            .any(|entry| cash_win32::fs::same_file(entry, &directory));
+        (directory.as_path(), listed)
+    });
+    findings.push(shells_finding(&others, place));
 }
 
-/// Whether a new window finds `cash`: the shells' line reports in-shell resolution,
-/// which is always cash, so a portable cash whose directory is on no PATH still passes
-/// there. This line asks whether the directory that stands for this `cash.exe` (`current`
+/// The line about `sh` and `bash` on PATH: `others` are those of them that are not this
+/// cash, each with the file found, and `place` the directory that holds cash by both names,
+/// when it does, with whether it is on PATH.
+fn shells_finding(others: &[(&str, Option<PathBuf>)], place: Option<(&Path, bool)>) -> Finding {
+    if others.is_empty() {
+        return Finding::ok(
+            "sh and bash on PATH are this cash, for programs started from cash too",
+        );
+    }
+    let gets: Vec<String> = others
+        .iter()
+        .map(|(shell, found)| {
+            let what = match found {
+                None => "nothing".to_owned(),
+                Some(path) if *shell == "bash" && is_system32(path) => "WSL's bash.exe".to_owned(),
+                Some(path) => shown(path),
+            };
+            format!("{what} for {}", typed(shell))
+        })
+        .collect();
+    let mut text = format!("a program started from cash gets {}", join_and(&gets));
+    let fix = match place {
+        None => format!(
+            "make cash's own, first on PATH from its next start:\t{}",
+            typed("cash --agent-bash")
+        ),
+        Some((directory, listed)) => {
+            text.push_str(": ");
+            text.push_str(&shown(directory));
+            text.push_str(if listed {
+                " is on PATH, but not first"
+            } else {
+                " is not on PATH"
+            });
+            "start cash again, which puts it first; if this stays, a startup file such as \
+             ~/.bashrc changes PATH after that"
+                .to_owned()
+        }
+    };
+    Finding::warn(text, Some(fix))
+}
+
+/// Whether a new window finds `cash`: the shells' line is about programs started from
+/// cash, so a portable cash whose directory is on no PATH can pass there. This line asks whether the directory that stands for this `cash.exe` (`current`
 /// for an installed one, Scoop's shims for Scoop's, its own for a portable one) is on the
 /// user or the machine PATH.
 fn check_own_path(findings: &mut Vec<Finding>) {
@@ -1143,9 +1206,61 @@ mod tests {
     }
 
     #[test]
+    fn the_shells_line_names_what_a_program_gets() {
+        let said = |others: &[(&str, Option<PathBuf>)], place| {
+            let finding = shells_finding(others, place);
+            let plain = |text: &str| paint(text, false).replace(NO_BREAK, " ");
+            (
+                finding.level,
+                plain(&finding.text),
+                finding.fix.as_deref().map(plain),
+            )
+        };
+        assert_eq!(
+            said(&[], None),
+            (
+                Level::Ok,
+                "sh and bash on PATH are this cash, for programs started from cash too".to_owned(),
+                None
+            )
+        );
+        let wsl = PathBuf::from(r"C:\WINDOWS\system32\bash.exe");
+        assert_eq!(
+            said(&[("bash", Some(wsl)), ("sh", None)], None),
+            (
+                Level::Warn,
+                "a program started from cash gets WSL's bash.exe for bash and nothing for sh"
+                    .to_owned(),
+                Some(
+                    "make cash's own, first on PATH from its next start:\tcash --agent-bash"
+                        .to_owned()
+                )
+            )
+        );
+        // The links are there: PATH is what is wrong.
+        let directory = Path::new(r"D:\cash\agent");
+        let git = PathBuf::from(r"D:\Git\usr\bin\sh.exe");
+        for (listed, how) in [(true, "on PATH, but not first"), (false, "not on PATH")] {
+            let (level, text, fix) = said(&[("sh", Some(git.clone()))], Some((directory, listed)));
+            assert_eq!(level, Level::Warn);
+            assert_eq!(
+                text,
+                format!(
+                    "a program started from cash gets D:/Git/usr/bin/sh.exe for sh: \
+                     D:/cash/agent is {how}"
+                )
+            );
+            assert!(
+                fix.is_some_and(|fix| fix.starts_with("start cash again")),
+                "{how}"
+            );
+        }
+    }
+
+    #[test]
     fn what_passed_comes_first_then_each_note_with_its_rows_and_fix() {
         let findings = [
-            Finding::ok("sh, bash and cash start this cash, ahead of WSL's bash.exe"),
+            Finding::ok("sh and bash on PATH are this cash, for programs started from cash too"),
             note_with_rows(),
             Finding::ok("~/scoop/shims is on your user PATH"),
         ];
@@ -1153,7 +1268,7 @@ mod tests {
         assert_eq!(
             report,
             "cash doctor · cash 1.2.3 in ~/scoop/apps/cash/current\n\
-             \n  ok    sh, bash and cash start this cash, ahead of WSL's bash.exe\
+             \n  ok    sh and bash on PATH are this cash, for programs started from cash too\
              \n  ok    ~/scoop/shims is on your user PATH\
              \n\
              \n  note  ping, reset and where are cash's own, ahead of System32's:\
@@ -1242,7 +1357,7 @@ mod tests {
     fn a_path_with_spaces_is_never_cut_at_them() {
         let path = Path::new(r"C:\Program Files\Git\usr\bin\bash.exe");
         let findings = [Finding::ok(format!(
-            "sh, bash and cash start this cash, ahead of {}",
+            "the shell that a program started from there gets is {}",
             shown_from(path, None).replace(' ', &NO_BREAK.to_string())
         ))];
         let report = plain("cash 1.2.3", &findings, 60);

@@ -1179,8 +1179,10 @@ pub const AGENT_GUARD_VARIABLE: &str = "CASH_AGENT_GUARD";
 /// `agent\bash.exe`, the link `cash --agent-bash` makes for Claude Code, when a program
 /// other than cash started it. A cash that a cash started as `bash -c` is a script's shell,
 /// not the agent's, and the agent's command, nested, was looked at by the one it typed it
-/// into. Never on for a script file, the prompt or standard input: the option guards the
-/// line an agent typed.
+/// into. Nor is a `bash` that a program cash started (node, make) found by name, that
+/// directory being first on `PATH` there: Claude Code starts the file by the path its
+/// variable gives. Never on for a script file, the prompt or standard input: the option
+/// guards the line an agent typed.
 fn agent_guard_on(args: &CommandLineArgs) -> bool {
     if args.command.is_none() {
         return false;
@@ -1198,7 +1200,10 @@ fn agent_guard_on(args: &CommandLineArgs) -> bool {
             .parent()
             .and_then(Path::file_name)
             .is_some_and(|directory| directory.eq_ignore_ascii_case("agent"));
-    if !is_agent_link {
+    let by_path = std::env::args()
+        .next()
+        .is_some_and(|name| name.contains(['/', '\\']));
+    if !is_agent_link || !by_path {
         return false;
     }
     let started_by_cash = cash_win32::facts::parent_pid()

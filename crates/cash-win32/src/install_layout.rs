@@ -45,6 +45,61 @@ pub fn layout(exe: &Path, is_junction: impl Fn(&Path) -> bool) -> Option<Layout>
     })
 }
 
+/// The directory beside `cash.exe` that holds it by the names `bash.exe` and `sh.exe`, as
+/// `cash --agent-bash` makes it.
+const SHELLS_DIRECTORY: &str = "agent";
+
+/// The names of cash in its shells directory, `bash.exe` first: an older cash made it alone.
+pub const SHELL_NAMES: [&str; 2] = ["bash.exe", "sh.exe"];
+
+/// The directory `cash.exe` is in, `exe` being it or one of the links in its shells
+/// directory, which is what a cash started as `agent\bash.exe` runs from.
+#[must_use]
+pub fn own_directory(exe: &Path) -> Option<&Path> {
+    let directory = exe.parent()?;
+    let is_link = exe.file_name().is_some_and(|name| {
+        SHELL_NAMES
+            .iter()
+            .any(|shell| name.eq_ignore_ascii_case(shell))
+    }) && directory
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(SHELLS_DIRECTORY));
+    if is_link {
+        directory.parent()
+    } else {
+        Some(directory)
+    }
+}
+
+/// The shells directory beside this `cash.exe`, there or not.
+#[must_use]
+pub fn own_shells_directory(exe: &Path) -> Option<PathBuf> {
+    Some(own_directory(exe)?.join(SHELLS_DIRECTORY))
+}
+
+/// The shells directory as other programs should name it, there or not.
+///
+/// Through the `current` junction of Scoop's install or the installer's, which the next
+/// version's takes over; the one beside this `cash.exe` otherwise.
+#[must_use]
+pub fn stable_shells_directory(exe: &Path) -> Option<PathBuf> {
+    let own = own_directory(exe)?;
+    let base = layout(&own.join("cash.exe"), crate::junction::is_junction)
+        .map_or_else(|| own.to_path_buf(), |layout| layout.current);
+    Some(base.join(SHELLS_DIRECTORY))
+}
+
+/// The directory cash puts first on `PATH`: [`stable_shells_directory`], where the one
+/// beside this `cash.exe` holds a `bash.exe`. Every cash asks as it starts, so one that has
+/// none costs one look at the disk.
+#[must_use]
+pub fn shells_directory(exe: &Path) -> Option<PathBuf> {
+    own_shells_directory(exe)?
+        .join(SHELL_NAMES[0])
+        .is_file()
+        .then(|| stable_shells_directory(exe))?
+}
+
 /// Whether `exe` was put where it is by neither Scoop nor the installer: unpacked from
 /// the zip, or built here. Looks at the disk for the installer's junction.
 #[must_use]
@@ -77,6 +132,41 @@ mod tests {
         // A plain zip, or a cargo build: no junction beside it.
         assert!(layout(Path::new(r"C:\tools\cash\cash.exe"), is_junction).is_none());
         assert!(layout(Path::new(r"D:\src\cash\target\debug\cash.exe"), is_junction).is_none());
+    }
+
+    #[test]
+    fn the_shells_directory_is_named_through_current_and_only_when_it_is_there() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("cash");
+        let version = root.join("1.5.0");
+        let shells = version.join("agent");
+        std::fs::create_dir_all(&shells).unwrap();
+        let exe = version.join("cash.exe");
+        assert_eq!(shells_directory(&exe), None);
+
+        std::fs::write(shells.join("bash.exe"), "MZ").unwrap();
+        assert_eq!(shells_directory(&exe), Some(shells.clone()));
+        // Started by one of its links, it is in the directory already.
+        for link in ["bash.exe", "SH.EXE"] {
+            assert_eq!(shells_directory(&shells.join(link)), Some(shells.clone()));
+        }
+
+        let current = root.join("current");
+        crate::junction::point(&current, &version).unwrap();
+        for exe in [
+            exe,
+            shells.join("bash.exe"),
+            current.join("cash.exe"),
+            current.join("agent").join("sh.exe"),
+        ] {
+            assert_eq!(shells_directory(&exe), Some(current.join("agent")));
+        }
+    }
+
+    #[test]
+    fn a_cash_unpacked_into_a_directory_named_agent_is_no_link() {
+        let exe = Path::new(r"C:\agent\cash.exe");
+        assert_eq!(own_directory(exe), Some(Path::new(r"C:\agent")));
     }
 
     #[test]

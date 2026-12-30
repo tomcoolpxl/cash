@@ -77,8 +77,23 @@ where
     // raw Windows value, semicolons and backslashes, so both of those idioms produced
     // nonsense. The Windows form is rebuilt in the environment block handed to a child,
     // which is where `terraform.exe` and `git.exe` need it.
+    // Absolute without following links: a cash started as `./target/debug/cash.exe` would
+    // otherwise put `..././target/debug/agent` on PATH, and `current` must stay `current`.
+    let own = std::env::current_exe().and_then(std::path::absolute).ok();
     if let Some(path) = vars.get("PATH").cloned() {
-        vars.insert("PATH".to_string(), cash_win32::env::path_to_unix(&path));
+        let mut path = cash_win32::env::path_to_unix(&path);
+        // cash: the directory with cash as `bash.exe` and `sh.exe` first, as Git Bash puts
+        // its own `/usr/bin`. A program cash starts (node, make) looks for them on
+        // PATH itself, where Windows' directories come before the user's: `bash` was WSL's
+        // launcher and `sh` was nothing. Here, so that it is so for the prompt, a script
+        // and `-c` alike, and the startup files may still change it.
+        if let Some(shells) = own
+            .as_deref()
+            .and_then(cash_win32::install_layout::shells_directory)
+        {
+            path = cash_win32::env::with_first_on_path(&path, &shells);
+        }
+        vars.insert("PATH".to_string(), path);
     }
 
     // cash: `$SHELL` names *this* shell.
@@ -88,7 +103,7 @@ where
     // decide how to run a command (`make`, `npm run`, an editor's integrated terminal,
     // `git rebase -i`) would launch that other shell instead, and every cash guarantee
     // would stop at that boundary. `$0` already names cash; `$SHELL` now agrees.
-    if let Ok(own) = std::env::current_exe() {
+    if let Some(own) = own {
         vars.insert("SHELL".to_string(), cash_win32::path::render(&own));
     }
 

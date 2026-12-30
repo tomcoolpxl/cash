@@ -204,6 +204,27 @@ pub fn path_to_windows(value: &str) -> String {
         .join(";")
 }
 
+/// `value`, a `PATH` in the Unix form, with `directory` first: added, or moved there from
+/// further on. As it was when `directory` is first already.
+#[must_use]
+pub fn with_first_on_path(value: &str, directory: &Path) -> String {
+    let entry = path::to_unix(directory);
+    let is_entry = |other: &str| {
+        crate::fold::name_key(other.trim_end_matches('/')) == crate::fold::name_key(&entry)
+    };
+    if value.split(':').next().is_some_and(is_entry) {
+        return value.to_owned();
+    }
+    std::iter::once(entry.as_str())
+        .chain(
+            value
+                .split(':')
+                .filter(|other| !other.is_empty() && !is_entry(other)),
+        )
+        .collect::<Vec<_>>()
+        .join(":")
+}
+
 /// Split a `PATH` value into entries, accepting either separator.
 ///
 /// Splitting a Unix-form value on `:` is not naive: an entry may still be spelled
@@ -268,7 +289,30 @@ fn split_path_entries(value: &str) -> Vec<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::environment_block;
+    use std::path::Path;
+
+    use super::{environment_block, with_first_on_path};
+
+    #[test]
+    fn a_directory_goes_first_on_path_from_wherever_it_was() {
+        let first = |value| with_first_on_path(value, Path::new(r"C:\cash\current\agent"));
+        // Not there, and an empty PATH gets no empty entry, which is the current directory.
+        assert_eq!(first("/c/a:/c/b"), "/c/cash/current/agent:/c/a:/c/b");
+        assert_eq!(first(""), "/c/cash/current/agent");
+        // Further on, in any case.
+        assert_eq!(
+            first("/c/a:/C/Cash/Current/Agent/:/c/b"),
+            "/c/cash/current/agent:/c/a:/c/b"
+        );
+        // First already: as it was, to the letter.
+        let there = "/c/CASH/current/agent:/c/a";
+        assert_eq!(first(there), there);
+        // A longer name is another directory.
+        assert_eq!(
+            first("/c/cash/current/agents"),
+            "/c/cash/current/agent:/c/cash/current/agents"
+        );
+    }
 
     /// Sorted without regard to case, each string ended, and two nulls for none (XC-12).
     #[test]

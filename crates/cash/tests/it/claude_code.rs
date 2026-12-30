@@ -91,7 +91,10 @@ fn the_setting_is_written_once_and_taken_out_again() {
     let made = setup.run(&["--claude-code"]);
     let stdout = text(&made.stdout);
     assert!(made.status.success(), "{}", text(&made.stderr));
-    assert!(stdout.contains(r"\agent\bash.exe made, a link"), "{stdout}");
+    assert!(
+        stdout.contains(r"\agent\bash.exe and sh.exe made, links"),
+        "{stdout}"
+    );
     assert!(
         stdout.contains("settings.json written: Claude Code runs"),
         "{stdout}"

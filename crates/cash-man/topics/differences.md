@@ -38,7 +38,10 @@ and in the fewest places it can.
   nothing (`shopt winpaths`; off in scripts).
 - `sh`, `bash` and `cash` always run cash, however they are started: otherwise `bash`
   is WSL's launcher and the script goes on under Linux. Started as `sh`,
-  cash runs in POSIX mode, as Bash does.
+  cash runs in POSIX mode, as Bash does. Programs started from cash (`node`, `make`) find
+  cash for `sh` and `bash` too: the directory with cash by those names (`help agents`) is
+  first on PATH inside cash. From PowerShell, `bash` is still WSL's, and so it is for
+  Python's `subprocess`, which looks in System32 before PATH (`help agents`).
 - `$SHELL` names cash: `make`, `npm` and editors read it to choose a shell.
 - `which ls` prints `C:/.../cash.exe/ls`, a path to no file that cash runs as `ls`: a
   builtin has no file, and scripts run what `which` prints.

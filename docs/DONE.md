@@ -3993,3 +3993,12 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   `--install-finish` rewrites a cash link for the new install, and both uninstallers run
   the remover. Documented in `help agents`, `help installing`, `help config` and the
   README; the Scoop manifest change must be synced to the bucket at the next release.
+- **sh and bash for programs started from cash** (the user, 2026-12-30: node's
+  `spawnSync("sh")` from cash failed with ENOENT and `spawnSync("bash")` started WSL's,
+  since a program searches PATH itself and System32 comes before the user PATH; 36 PXL
+  Classroom tests failed on it, while `cash doctor` reported cash's own lookup). As Git
+  Bash puts `/usr/bin` first inside Git Bash, cash puts its `agent` directory first on
+  PATH for itself and every program it starts, in every mode; `--agent-bash` makes
+  `sh.exe` there beside `bash.exe`, both links to cash. From PowerShell or Explorer
+  nothing changes and WSL's `bash.exe` stays theirs. The doctor line reports what a
+  PATH-searching program finds for `sh` and `bash`, with `cash --agent-bash` as the fix.

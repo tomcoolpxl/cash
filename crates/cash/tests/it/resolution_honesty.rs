@@ -511,17 +511,32 @@ fn doctor_does_not_advise_installing_a_builtin() {
 
 #[test]
 fn doctor_confirms_the_shells_resolve_to_cash() {
-    let out = run(Command::new(CASH).arg("doctor").env("PATH", BARE_PATH));
+    // It said that they do, ahead of WSL's bash.exe, of cash's own lookup, while a program
+    // started from cash searched PATH and got WSL's. A copy of cash, as the build's own
+    // directory may hold links of an earlier build.
+    let dir = Scratch::new("doctor-shells");
+    let exe = dir.join("cash.exe");
+    std::fs::copy(CASH, &exe).expect("copy");
+    let doctor = || run(Command::new(&exe).arg("doctor").env("PATH", BARE_PATH));
+
+    let before = doctor();
     assert!(
-        out.stdout
-            .contains("  ok    sh, bash and cash start this cash"),
-        "doctor did not report the shell rule:\n{}",
-        out.stdout
+        before
+            .stdout
+            .contains("  WARN  a program started from cash gets "),
+        "doctor did not say what a program finds:\n{}",
+        before.stdout
     );
+
+    let made = run(Command::new(&exe).arg("--agent-bash"));
+    assert_eq!(made.code, 0, "{}", made.stderr);
+    let after = doctor();
     assert!(
-        out.stdout.contains(", ahead of WSL's bash.exe"),
-        "doctor did not name what the rule takes precedence over:\n{}",
-        out.stdout
+        after
+            .stdout
+            .contains("  ok    sh and bash on PATH are this cash"),
+        "doctor did not confirm the shells:\n{}",
+        after.stdout
     );
 }
 
