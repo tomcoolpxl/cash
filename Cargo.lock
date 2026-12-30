@@ -602,7 +602,7 @@ dependencies = [
  "crc",
  "crc32fast",
  "crossterm",
- "fancy-regex",
+ "fancy-regex 0.22.0",
  "flate2",
  "futures",
  "glob",
@@ -644,7 +644,7 @@ dependencies = [
  "cash-win32",
  "clap",
  "color-print",
- "fancy-regex",
+ "fancy-regex 0.22.0",
  "futures",
  "hostname",
  "inherent",
@@ -869,7 +869,7 @@ dependencies = [
  "cash-win32",
  "clap",
  "ctor",
- "fancy-regex",
+ "fancy-regex 0.22.0",
  "hex",
  "memchr",
  "regex",
@@ -1722,6 +1722,17 @@ name = "fancy-regex"
 version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
+dependencies = [
+ "bit-set 0.8.0",
+ "regex-automata",
+ "regex-syntax",
+]
+
+[[package]]
+name = "fancy-regex"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1996b6de38a7c9efb92dddfc0f5da1a909aa1bee8a91641da1372caa861157b7"
 dependencies = [
  "bit-set 0.8.0",
  "regex-automata",
@@ -5191,7 +5202,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09cb5d7300a4ba550936bd6f0b512305a1afbbec8f0ff7d022970f299c2e808e"
 dependencies = [
  "clap",
- "fancy-regex",
+ "fancy-regex 0.20.2",
  "fluent",
  "num-bigint",
  "num-traits",
