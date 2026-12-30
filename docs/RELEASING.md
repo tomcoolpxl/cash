@@ -171,9 +171,7 @@ runs Scoop's Excavator action every few hours: `checkver` finds the new release,
 is copied to the bucket by hand (`python scripts/sync-bucket.py PATH\to\bucket\cash.json`
 copies every field but the version, url and hash), committed and pushed to the bucket's
 `master` branch: it has no `main`, and a push to one makes a new branch Scoop never reads.
-The next release after 2.7.0 must do that sync: its manifest runs
-`cash --claude-code --if-installed` in `post_install`, `--remove-claude-code` in
-`pre_uninstall`, and has a new line in `notes`; the bucket gets none of it from Excavator.
+Pull the bucket first: Excavator commits there, and the local checkout lags behind it.
 
 ### 8. winget
 From the installer (`InstallerType: inno`, `Scope: user`), package
