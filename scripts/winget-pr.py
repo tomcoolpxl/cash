@@ -1,11 +1,12 @@
 """Open the winget pull request for a cash release (docs/RELEASING.md, step 8).
 
-    python scripts/winget-pr.py X.Y.Z [--dry-run] [--tested]
+    python scripts/winget-pr.py X.Y.Z [--dry-run] [--tested] [--changed]
 
 Fills the templates in packaging/winget into packaging/winget/out with the version and the
 setup's SHA-256 (from the release's `.sha256` asset), checks them with `winget validate`,
 checks that they differ from the newest published version's only in the version and the
-SHA-256, and checks that no open pull request names that version. --dry-run stops there and
+SHA-256 (--changed prints the other differences and goes on, for a release that changes a
+manifest on purpose), and checks that no open pull request names that version. --dry-run stops there and
 prints the pull request's title and text. --tested ticks the template's "Tested manifest
 locally with `winget install --manifest`" box: pass it only after that install ran for
 this version (winget-pkgs' Tools/SandboxTest.ps1 does it in Windows Sandbox). Without --dry-run it then brings
@@ -85,12 +86,13 @@ def fill(version: str, digest: str) -> dict[str, str]:
     return manifests
 
 
-def same_as_published(version: str, manifests: dict[str, str]) -> str:
+def same_as_published(version: str, manifests: dict[str, str], changed_on_purpose: bool) -> str:
     """Checks the filled manifests against the newest version in microsoft/winget-pkgs:
     with that version's number read as this one's, only the SHA-256 may differ. winget's
     pipeline refuses a version that drops a property the published one has (it closed a
     CoolWSL update for a missing ProductCode), and any other change deserves a look before
-    it goes to the moderators. Returns the published version compared with."""
+    it goes to the moderators: with `changed_on_purpose` the differences are printed and
+    the run goes on. Returns the published version compared with."""
     directory = "manifests/t/tomcoolpxl/cash"
     numbers = [entry["name"] for entry in json.loads(run("gh", "api", f"repos/{UPSTREAM}/contents/{directory}"))]
     key = lambda number: tuple(int(part) for part in number.split("."))
@@ -108,8 +110,11 @@ def same_as_published(version: str, manifests: dict[str, str]) -> str:
             and not line[1:].lstrip().startswith("InstallerSha256:")
         ]
         changed += [f"{name}: {line}" for line in diff]
+    if changed and not changed_on_purpose:
+        sys.exit(f"the manifests differ from {previous}'s in more than the SHA-256 "
+                 "(--changed accepts that):\n" + "\n".join(changed))
     if changed:
-        sys.exit(f"the manifests differ from {previous}'s in more than the SHA-256:\n" + "\n".join(changed))
+        print(f"the manifests differ from {previous}'s beyond the SHA-256, as meant:\n" + "\n".join(changed))
     return previous
 
 
@@ -146,10 +151,11 @@ Update {PACKAGE} to {version}, the per-user Inno Setup installer of the release 
 def main() -> int:
     # The template's headings carry emoji, which a console's code page cannot print.
     sys.stdout.reconfigure(encoding="utf-8")
-    flags = {"--dry-run", "--tested"}
+    flags = {"--dry-run", "--tested", "--changed"}
     args = [arg for arg in sys.argv[1:] if arg not in flags]
     dry_run = "--dry-run" in sys.argv[1:]
     tested = "--tested" in sys.argv[1:]
+    changed = "--changed" in sys.argv[1:]
     if len(args) != 1 or not re.fullmatch(r"\d+\.\d+\.\d+", args[0]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
@@ -159,8 +165,9 @@ def main() -> int:
     manifests = fill(version, digest)
     print(f"filled {OUT} for {version} ({digest[:12]}...)")
     print(run("winget", "validate", "--manifest", str(OUT)).strip())
-    previous = same_as_published(version, manifests)
-    print(f"the same as the published {previous}'s but for the version and the SHA-256")
+    previous = same_as_published(version, manifests, changed)
+    if not changed:
+        print(f"the same as the published {previous}'s but for the version and the SHA-256")
 
     # The title in the form the template's first line asks for.
     title = f"Update: {PACKAGE} to {version}"

@@ -194,6 +194,10 @@ python scripts/winget-pr.py X.Y.Z --dry-run
 python scripts/winget-pr.py X.Y.Z --tested
 ```
 
+The script stops when the manifests differ from the newest published version's in more
+than the version and the SHA-256; for a release that changes a manifest on purpose (a new
+task in `/TASKS=`, say), `--changed` prints the differences and goes on.
+
 The Sandbox test: fetch winget-pkgs' `Tools/SandboxTest.ps1` afresh (it changes with
 winget; read what it runs on the host before running it), then run
 [`scripts/winget-sandbox.ps1`](../scripts/winget-sandbox.ps1) from a PowerShell outside any
