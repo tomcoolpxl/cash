@@ -201,6 +201,12 @@ makes it for any other copy and prints the path). In `~/.claude/settings.json`:
 { "env": { "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Users\\me\\AppData\\Local\\Programs\\cash\\current\\agent\\bash.exe" } }
 ```
 
+Run that way, cash refuses an agent's command that holds a heredoc or a PowerShell
+here-string, with one line saying to write the text to a file and pass its path, and a
+command cut off inside a quote is refused whole instead of running in part
+(`shopt agentguard`, on only there; `cash help agents` says why). Scripts, the prompt and
+a plain `cash -c` keep their heredocs.
+
 Otherwise an AI agent, or any shell that starts cash with a command line, reads that line before
 cash does. In double quotes it puts in its own values first: from Git Bash (Claude
 Code's shell tool on Windows) or PowerShell, `cash -c "x=1; echo $x"` echoes the

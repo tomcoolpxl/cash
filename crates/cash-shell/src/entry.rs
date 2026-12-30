@@ -1136,6 +1136,7 @@ async fn instantiate_shell_from_args(
         // under a test or a tool), where `set -m` still turns it on.
         .job_control(args.is_interactive() && std::io::stderr().is_terminal())
         .command_string_mode(args.command.is_some())
+        .agent_guard(agent_guard_on(args))
         .no_editing(args.no_editing)
         .profile(cash_core::ProfileLoadBehavior::Skip)
         .rc(cash_core::RcLoadBehavior::Skip)
@@ -1167,6 +1168,43 @@ async fn instantiate_shell_from_args(
     }
 
     Ok(shell)
+}
+
+/// The variable that decides `agentguard` when set: `0`, `off` or empty turns it off,
+/// anything else on, for this cash and every cash it starts.
+pub const AGENT_GUARD_VARIABLE: &str = "CASH_AGENT_GUARD";
+
+/// Whether `agentguard` is on for this run (`cash_core::agent_guard`): what
+/// [`AGENT_GUARD_VARIABLE`] says when it is set; else on for a `-c` command run as
+/// `agent\bash.exe`, the link `cash --agent-bash` makes for Claude Code, when a program
+/// other than cash started it. A cash that a cash started as `bash -c` is a script's shell,
+/// not the agent's, and the agent's command, nested, was looked at by the one it typed it
+/// into. Never on for a script file, the prompt or standard input: the option guards the
+/// line an agent typed.
+fn agent_guard_on(args: &CommandLineArgs) -> bool {
+    if args.command.is_none() {
+        return false;
+    }
+    if let Ok(value) = std::env::var(AGENT_GUARD_VARIABLE) {
+        return !matches!(value.trim(), "" | "0" | "off" | "false" | "no");
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let is_agent_link = exe
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("bash.exe"))
+        && exe
+            .parent()
+            .and_then(Path::file_name)
+            .is_some_and(|directory| directory.eq_ignore_ascii_case("agent"));
+    if !is_agent_link {
+        return false;
+    }
+    let started_by_cash = cash_win32::facts::parent_pid()
+        .and_then(cash_win32::process::image_path)
+        .is_some_and(|parent| cash_win32::fs::same_file(&parent, &exe));
+    !started_by_cash
 }
 
 fn enable_xtrace_to_file(

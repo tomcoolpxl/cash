@@ -3962,3 +3962,19 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   smaller than the picture, so a shot could be drawn on an enemy and miss); an enemy's
   shot against the ship likewise. A test plays a minute of the demo at 12 frames a second
   and fails on a shot below an enemy one frame and above it the next.
+- **cash refuses an agent's heredocs** (the user, 2026-12-30: agents kept writing heredocs
+  and PowerShell here-strings in their commands against the rules, and Claude Code's
+  tracker has the faults: a quote in the body breaks the quoting, a here-string puts
+  stray `@` lines in a commit message with status 0, a long command arrives cut off):
+  done. `shopt agentguard`, read only, is on when cash runs a `-c` command as
+  `agent\bash.exe` and no cash started it, or when `CASH_AGENT_GUARD` says so. Claude
+  Code wraps the agent's text in an `eval '...'` inside its own `-c` string, so the
+  guard looks at the `-c` string and at each `eval` string run from it directly, never
+  at a file, a sourced function or a nested `bash -c`. A here-document, in the command
+  or in a `$(...)`, and a PowerShell here-string are refused with one line (write the
+  text to a file, pass its path), status 2, nothing run; a text that ends inside a
+  quote, a `$(` or an unfinished compound command is refused whole, with Bash's message
+  and a line that it may have arrived cut off. Measured on the way: cash gets a 20 KB
+  `-c` command whole, and a 40 KB one fails to start with "File name too long", status
+  126; the 8 KB cut in the reports is MSYS2's argv transport. `help agents`, `help
+  shopt`, `help vars` and the README say so.

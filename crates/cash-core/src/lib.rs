@@ -6,6 +6,7 @@
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
 
 pub mod abbreviations;
+pub mod agent_guard;
 pub mod arithmetic;
 mod bash_synopses;
 mod braceexpansion;

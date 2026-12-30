@@ -597,12 +597,24 @@ impl<SE: extensions::ShellExtensions> Shell<SE> {
             .current_frame()
             .and_then(crate::callstack::Frame::current_line)
             .unwrap_or(1);
+        let origin = execution::TextOrigin::Eval { line };
+        let whole = if self.agent_guard_looks_at_eval() {
+            match self.agent_guard(&command, whole, origin, source_info, params) {
+                Ok(whole) => whole,
+                Err(refused) => {
+                    self.trace_level -= 1;
+                    return Ok(refused);
+                }
+            }
+        } else {
+            whole
+        };
         let nested = self.enter_nested_text();
         let result = self
             .run_text(
                 command.as_bytes(),
                 whole,
-                execution::TextOrigin::Eval { line },
+                origin,
                 source_info,
                 params,
                 fatal,

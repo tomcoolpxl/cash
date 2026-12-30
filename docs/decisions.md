@@ -428,6 +428,23 @@ those rules. Turned down: the C runtime's encoding for every program, which Cygw
   its COFF header does not set `IMAGE_FILE_DLL`, so completion, `type` and `which` leave
   System32's `noise.dll` out. An `MZ` file too short for the header still counts.
   Turned down: the old rule, where any `MZ` file counted and running a DLL failed.
+- **cash itself stops an agent's heredocs** (the user, 2026-12-30): written rules did not
+  stop the agents, so as Claude Code's Bash (`agent\bash.exe -c`, started by something
+  other than cash) cash refuses a `-c` command, or an `eval` string that command runs
+  itself, that holds a here-document (`<<`, `<<-`, in a `$(...)` too) or a PowerShell
+  here-string, with one line that says to write the text to a file and pass its path,
+  status 2, nothing run; and refuses whole a command that ends inside a quote, a `$(` or
+  an unfinished compound command, with Bash's message and a line that it may have arrived
+  cut off. The switch is the read-only `shopt agentguard`, with `CASH_AGENT_GUARD=1`/`0`
+  deciding when set. Decided alone, the user away: `<<<` stays allowed (one word on one
+  line, no end tag, and `read`'s and `grep`'s one-liners use it); the guard is not
+  inherited by a cash a cash starts, so the user's scripts that run `bash -c` with
+  heredocs work under an agent as before; the cut-off line is added only under the
+  guard, so plain `cash -c` prints what Bash prints; and a plain syntax error (`echo (`)
+  keeps Bash's behaviour, the lines before it running. Turned down: an environment
+  variable alone (`shopt` shows the state and has a page), a `PreToolUse` hook (it is
+  the agent's own configuration, which the user did not want to lean on), and
+  inheriting the guard through the environment as `unixpaths` is.
 
 ## 4. Processes, jobs and signals
 

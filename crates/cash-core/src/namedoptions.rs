@@ -478,6 +478,15 @@ static SET_O_OPTIONS: LazyLock<HashMap<&'static str, ShellOptionDef>> = LazyLock
 static SHOPT_OPTIONS: LazyLock<HashMap<&'static str, ShellOptionDef>> = LazyLock::new(|| {
     HashMap::from([
         (
+            "agentguard",
+            ShellOptionDef::new(
+                |options| options.agent_guard,
+                // Read only, as `restricted_shell` is: decided as the shell starts, so that
+                // the command it guards cannot turn it off first.
+                |_, _| {},
+            ),
+        ),
+        (
             "autocd",
             ShellOptionDef::new(
                 |options| options.auto_cd,

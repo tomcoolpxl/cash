@@ -36,6 +36,43 @@ console: a program that asks on it (a password prompt, `pause`) waits until the 
 timeout ends it, and `/dev/tty` there is no terminal, as in a process without one. On
 an older Windows each console program still opens a window of its own.
 
+### Heredocs are refused there
+
+When cash is Claude Code's Bash, a command that holds a heredoc (`<<` or `<<-`, in the
+command itself or in a `$(...)` inside it) is not run. cash prints one line on standard
+error, `cash: a here-document (<<) is not allowed in an agent's command: write the text
+to a file with your file tool and pass its path, as in `git commit -F message.txt` or
+`python script.py``, and exits with status 2, before anything of the command has run.
+
+Why: an agent's whole command travels as one `-c` string, and a heredoc inside it is the
+one Bash construction that keeps going wrong there, however the rules are written. A
+quote in its body (`it's`) breaks the quoting around it, so the command fails with
+"unexpected EOF"; a PowerShell here-string typed by habit (`@'` on one line, `'@` on a
+later one) is Bash to Bash, so the text goes through with a stray `@` line at each end
+and the command exits 0, as a commit message did; and a command cut off in transit ends
+inside the heredoc, where Bash runs what it has and warns. The file an agent writes with
+its file tool arrives whole and quoted by nobody, so the rule is: the text goes in a
+file, the command gets the file's path. A here-string (`<<<`) is allowed: it is one word
+on one line, with no end tag to find.
+
+Under the same guard, a PowerShell here-string is refused with a line that names it,
+instead of running; and a command that ends inside a quote, a `$(` or an unfinished
+`if`, `{` or `(` is refused whole: Bash's own message names what is open, and a second
+line says the command may have arrived cut off and that nothing of it was run. (Windows'
+limit on a command line is 32 767 characters; the 8 KB cut reported for Claude Code on
+Windows is MSYS2's, and cash takes a `-c` command whole up to Windows' limit, where the
+start of the process fails loudly instead.) Without the guard, Bash and cash run the
+lines before the broken one.
+
+The guard is the read-only `shopt agentguard`: on only for a `-c` command run as
+`agent\bash.exe` that no cash started, so a script file the agent runs (`bash.exe
+FILE.sh`), a `bash -c` inside such a script, a function from a sourced file, the prompt
+and a plain `cash -c` keep their heredocs. `CASH_AGENT_GUARD=1` in the environment turns
+it on for any `-c` command (for another agent that runs `cash -c`), `CASH_AGENT_GUARD=0`
+turns it off, as in Claude Code's `settings.json`:
+
+    "env": { "CASH_AGENT_GUARD": "0" }
+
 ## The short version
 
 Rules for an agent that runs commands in cash:
@@ -43,6 +80,9 @@ Rules for an agent that runs commands in cash:
 - cash is Bash 5.3 for Windows: write Bash, not PowerShell or cmd.
 - Write anything longer than one simple line to a `.sh` file with your file tool, and
   run `cash FILE.sh ARGS`. Only cash reads a script file, so its quoting is Bash's.
+- Never a heredoc or a PowerShell here-string in a command: a text (a commit message, a
+  script) goes in a file with your file tool, and the command gets its path (`git
+  commit -F message.txt`, `python script.py`). As Claude Code's Bash, cash refuses them.
 - For a one-liner, use single quotes: `cash -c '...'`, from Git Bash or PowerShell 7.3
   and later. Never double quotes: the calling shell expands `$var`, `$?`, `$(...)` and
   backticks in them before cash sees the text. From cmd or Windows PowerShell 5.1, use

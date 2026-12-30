@@ -33,6 +33,9 @@ mod acceptance;
 mod acceptance_edge_cases;
 // `cash --agent-bash`: `agent\bash.exe` beside cash.exe, the name Claude Code takes.
 mod agent_bash;
+// `agentguard`: the agent's shell refuses a here-document, a PowerShell here-string and a
+// command cut off inside a quote; plain cash, a script file and a sourced function keep theirs.
+mod agent_guard;
 // Indexed arrays as Bash has them: negative indices, `[expr]=` in a list, namerefs.
 mod arrays;
 // D11/D22: `$!` and background job identity.

@@ -184,6 +184,11 @@ pub struct RuntimeOptions {
     /// `unixpaths` (cash, D82): the paths a script sees are spelled as Git Bash spells them,
     /// `/c/...`, and such arguments reach a Windows program as `C:/...`.
     pub unix_paths: bool,
+    /// `agentguard` (cash): the `-c` string and the `eval` strings called from it are an
+    /// AI agent's commands, and a here-document, a PowerShell here-string or a text cut
+    /// off inside a quote is refused before anything of it runs (`crate::agent_guard`).
+    /// Decided as the shell starts; read only.
+    pub agent_guard: bool,
     /// `varredir_close`
     pub var_redir_close: bool,
     /// `winpaths` (cash, D53): an unquoted word starting `C:\` or `\\server` keeps its
@@ -237,6 +242,7 @@ impl RuntimeOptions {
             exit_after_one_command: create_options.exit_after_one_command,
             read_commands_from_stdin: create_options.read_commands_from_stdin,
             command_string_mode: create_options.command_string_mode,
+            agent_guard: create_options.agent_guard,
             sh_mode: create_options.sh_mode,
             posix_mode: create_options.posix,
             print_commands_and_arguments: create_options.print_commands_and_arguments,

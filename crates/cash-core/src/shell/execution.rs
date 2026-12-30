@@ -335,7 +335,23 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         // Execute the command string.
         let params = self.default_exec_params();
         let source_info = SourceInfo::from("-c");
-        let mut result = self.run_string(command, &source_info, &params).await?;
+        let command: String = command.into();
+        let whole = self.parse_string(command.as_str());
+        let mut result =
+            match self.agent_guard(&command, whole, TextOrigin::Whole, &source_info, &params) {
+                Ok(whole) => {
+                    self.run_text(
+                        command.as_bytes(),
+                        whole,
+                        TextOrigin::Whole,
+                        &source_info,
+                        &params,
+                        true,
+                    )
+                    .await?
+                }
+                Err(refused) => refused,
+            };
 
         self.end_command_string_mode()?;
 
@@ -346,6 +362,57 @@ impl<SE: crate::extensions::ShellExtensions> crate::Shell<SE> {
         }
 
         Ok(result)
+    }
+
+    /// `agentguard`'s look at `text`, an agent's command, before anything of it runs
+    /// ([`crate::agent_guard`]): `whole`, its parse, when it may run; the result to return
+    /// when it is refused, said on standard error. With the option off, `whole` as it is.
+    ///
+    /// A text that ends inside a quote or a command gets Bash's own message, as a
+    /// syntax error is reported, and a line saying that it may have arrived cut off and
+    /// that nothing ran: without the option, the commands before the break run.
+    pub(crate) fn agent_guard(
+        &mut self,
+        text: &str,
+        whole: Result<cash_parser::ast::Program, cash_parser::ParseError>,
+        origin: TextOrigin,
+        source_info: &crate::SourceInfo,
+        params: &ExecutionParameters,
+    ) -> Result<Result<cash_parser::ast::Program, cash_parser::ParseError>, ExecutionResult> {
+        if !self.options.agent_guard {
+            return Ok(whole);
+        }
+        if let Some(refusal) = crate::agent_guard::refusal(text, &self.parser_options()) {
+            let _ = writeln!(params.stderr(self), "cash: {refusal}");
+            let result = ExecutionResult::new(crate::agent_guard::STATUS);
+            self.set_last_exit_status(result.exit_code.into());
+            return Err(result);
+        }
+        match whole {
+            Err(err) if crate::agent_guard::ends_early(&err) => {
+                let fatal = matches!(origin, TextOrigin::Whole);
+                let result = self.report_syntax_error(
+                    err,
+                    text.as_bytes(),
+                    origin,
+                    source_info,
+                    params,
+                    fatal,
+                );
+                let _ = writeln!(params.stderr(self), "cash: {}", crate::agent_guard::CUT_OFF);
+                Err(result)
+            }
+            whole => Ok(whole),
+        }
+    }
+
+    /// Whether `agentguard` looks at an `eval` string here: one the agent's `-c` string
+    /// runs itself, not one a function or a sourced file runs, which is the user's code.
+    pub(crate) fn agent_guard_looks_at_eval(&self) -> bool {
+        self.options.agent_guard
+            && !self.call_stack.in_function()
+            && !self.call_stack.in_sourced_script()
+            && !self.call_stack.is_any_trap_active()
     }
 
     /// Executes the given script file, returning the resulting exit status.

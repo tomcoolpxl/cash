@@ -236,6 +236,10 @@ pub struct CreateOptions<SE: extensions::ShellExtensions = extensions::DefaultSh
     /// Whether the shell is in command string mode (-c).
     #[builder(default)]
     pub command_string_mode: bool,
+    /// Whether the `-c` string is an AI agent's command, guarded as `agentguard` says
+    /// (`crate::agent_guard`).
+    #[builder(default)]
+    pub agent_guard: bool,
     /// Maximum function call depth.
     pub max_function_call_depth: Option<usize>,
     /// Key bindings helper for the shell to use.

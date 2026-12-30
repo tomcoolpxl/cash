@@ -32,6 +32,9 @@ capital in it: `$Seconds` reads `SECONDS`, and `$seconds` is unset until you set
   directory's commands), nor the directories you go to.
 - `CASH_DEBUG_SESSION`: when set, cash says at startup whether its session job object
   and UTF-8 console are in place.
+- `CASH_AGENT_GUARD`: when set, decides `shopt agentguard` for a `-c` command: `0`,
+  `off` or empty turns it off, anything else on. Unset, the option is on only for a
+  command run as `agent\bash.exe` for an AI agent (`help agents`).
 - `PID`: cash's process id, read-only; the same as `BASHPID`.
 
 ## Bash's, as cash sets them

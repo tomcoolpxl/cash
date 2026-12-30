@@ -75,3 +75,9 @@ Exit status: 0 when every OPTNAME is on (or was set); 1 otherwise.
 - `unixpaths`, cash's own, off unless turned on: paths spelled as Git Bash spells them,
   `/c/Users/me`, and handed to a Windows program as `C:/Users/me`; a cash started from
   the shell takes it too (`help paths`).
+- `agentguard`, cash's own, read only: on when cash runs an AI agent's command, as
+  `agent\bash.exe -c` for Claude Code, and off everywhere else. With it on, the `-c`
+  command and the `eval` strings it runs itself are refused when they hold a
+  here-document or a PowerShell here-string, and refused whole when they end inside a
+  quote or an unfinished command. `CASH_AGENT_GUARD=1` or `0` in the environment decides
+  instead (`help agents`).
