@@ -86,13 +86,13 @@ def fill(version: str, digest: str) -> dict[str, str]:
     return manifests
 
 
-def same_as_published(version: str, manifests: dict[str, str], changed_on_purpose: bool) -> str:
+def same_as_published(version: str, manifests: dict[str, str], changed_on_purpose: bool) -> tuple[str, list[str]]:
     """Checks the filled manifests against the newest version in microsoft/winget-pkgs:
     with that version's number read as this one's, only the SHA-256 may differ. winget's
     pipeline refuses a version that drops a property the published one has (it closed a
     CoolWSL update for a missing ProductCode), and any other change deserves a look before
     it goes to the moderators: with `changed_on_purpose` the differences are printed and
-    the run goes on. Returns the published version compared with."""
+    the run goes on. Returns the published version compared with and those differences."""
     directory = "manifests/t/tomcoolpxl/cash"
     numbers = [entry["name"] for entry in json.loads(run("gh", "api", f"repos/{UPSTREAM}/contents/{directory}"))]
     key = lambda number: tuple(int(part) for part in number.split("."))
@@ -115,19 +115,24 @@ def same_as_published(version: str, manifests: dict[str, str], changed_on_purpos
                  "(--changed accepts that):\n" + "\n".join(changed))
     if changed:
         print(f"the manifests differ from {previous}'s beyond the SHA-256, as meant:\n" + "\n".join(changed))
-    return previous
+    return previous, changed
 
 
-def body(version: str, tested: bool) -> str:
+def body(version: str, tested: bool, changes: list[str]) -> str:
     """The pull request's text: microsoft/winget-pkgs' template (.github/PULL_REQUEST_TEMPLATE.md,
-    as of 2026-12-04), its boxes ticked only for what was done. `tested`: the manifests
+    as of 2026-12-30), its boxes ticked only for what was done. `tested`: the manifests
     were installed with `winget install --manifest` (Tools/SandboxTest.ps1) for this
-    version."""
+    version. `changes`: the lines that differ from the published version's beyond those
+    four values, named for the moderators."""
     box = "x" if tested else " "
+    also = ""
+    if changes:
+        listed = "\n".join(changes)
+        also = f"\n\nThis version also changes these lines, on purpose:\n\n```\n{listed}\n```"
     # One line per paragraph: GitHub shows each line break in a pull request's text.
     return f"""## 📖 Description
 
-Update {PACKAGE} to {version}, the per-user Inno Setup installer of the release https://github.com/tomcoolpxl/cash/releases/tag/v{version}. The manifests are those of the published versions with four values changed: the version, the installer URL, its SHA-256 and the release notes URL. The release workflow installs this setup silently on a clean Windows runner, runs the installed cash and uninstalls it.
+Update {PACKAGE} to {version}, the per-user Inno Setup installer of the release https://github.com/tomcoolpxl/cash/releases/tag/v{version}. The manifests are those of the published versions with four values changed: the version, the installer URL, its SHA-256 and the release notes URL. The release workflow installs this setup silently on a clean Windows runner, runs the installed cash and uninstalls it.{also}
 
 ## ✅ Checklist
 
@@ -165,7 +170,7 @@ def main() -> int:
     manifests = fill(version, digest)
     print(f"filled {OUT} for {version} ({digest[:12]}...)")
     print(run("winget", "validate", "--manifest", str(OUT)).strip())
-    previous = same_as_published(version, manifests, changed)
+    previous, changes = same_as_published(version, manifests, changed)
     if not changed:
         print(f"the same as the published {previous}'s but for the version and the SHA-256")
 
@@ -178,7 +183,7 @@ def main() -> int:
     if open_prs:
         sys.exit(f"already open: {open_prs}")
     if dry_run:
-        print(f"dry run: no branch, no pull request. It would be:\n\n{title}\n\n{body(version, tested)}")
+        print(f"dry run: no branch, no pull request. It would be:\n\n{title}\n\n{body(version, tested, changes)}")
         return 0
 
     # The fork, fast-forwarded to upstream; the branch starts from its master.
@@ -201,7 +206,7 @@ def main() -> int:
     print(f"branch {FORK}:{branch} at {commit[:12]}")
 
     url = run("gh", "pr", "create", "--repo", UPSTREAM, "--base", "master",
-              "--head", f"{FORK_OWNER}:{branch}", "--title", title, "--body", body(version, tested))
+              "--head", f"{FORK_OWNER}:{branch}", "--title", title, "--body", body(version, tested, changes))
     print(url.strip())
     return 0
 
