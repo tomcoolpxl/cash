@@ -592,8 +592,8 @@ fn shells_finding(others: &[(&str, Option<PathBuf>)], place: Option<(&Path, bool
             } else {
                 " is not on PATH"
             });
-            "start cash again, which puts it first; if this stays, a startup file such as \
-             ~/.bashrc changes PATH after that"
+            "cash puts it first only when it is not on PATH yet: a startup file such as \
+             ~/.bashrc, or the program that started cash, put something before it"
                 .to_owned()
         }
     };
@@ -1251,7 +1251,7 @@ mod tests {
                 )
             );
             assert!(
-                fix.is_some_and(|fix| fix.starts_with("start cash again")),
+                fix.is_some_and(|fix| fix.starts_with("cash puts it first only when")),
                 "{how}"
             );
         }

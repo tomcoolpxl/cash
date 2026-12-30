@@ -204,25 +204,24 @@ pub fn path_to_windows(value: &str) -> String {
         .join(";")
 }
 
-/// `value`, a `PATH` in the Unix form, with `directory` first: added, or moved there from
-/// further on. As it was when `directory` is first already.
+/// `value`, a `PATH` in the Unix form, with `directory` first when it is not on it at all.
+///
+/// As it was when `directory` is anywhere on it: a PATH a parent arranged stays as given
+/// (git puts its exec path first, and git-subtree checks that it is), and a startup file's
+/// own order stands.
 #[must_use]
 pub fn with_first_on_path(value: &str, directory: &Path) -> String {
     let entry = path::to_unix(directory);
     let is_entry = |other: &str| {
         crate::fold::name_key(other.trim_end_matches('/')) == crate::fold::name_key(&entry)
     };
-    if value.split(':').next().is_some_and(is_entry) {
+    if value.split(':').any(is_entry) {
         return value.to_owned();
     }
-    std::iter::once(entry.as_str())
-        .chain(
-            value
-                .split(':')
-                .filter(|other| !other.is_empty() && !is_entry(other)),
-        )
-        .collect::<Vec<_>>()
-        .join(":")
+    if value.is_empty() {
+        return entry;
+    }
+    format!("{entry}:{value}")
 }
 
 /// Split a `PATH` value into entries, accepting either separator.
@@ -294,16 +293,15 @@ mod tests {
     use super::{environment_block, with_first_on_path};
 
     #[test]
-    fn a_directory_goes_first_on_path_from_wherever_it_was() {
+    fn a_directory_goes_first_on_path_only_when_it_is_not_there() {
         let first = |value| with_first_on_path(value, Path::new(r"C:\cash\current\agent"));
         // Not there, and an empty PATH gets no empty entry, which is the current directory.
         assert_eq!(first("/c/a:/c/b"), "/c/cash/current/agent:/c/a:/c/b");
         assert_eq!(first(""), "/c/cash/current/agent");
-        // Further on, in any case.
-        assert_eq!(
-            first("/c/a:/C/Cash/Current/Agent/:/c/b"),
-            "/c/cash/current/agent:/c/a:/c/b"
-        );
+        // Further on, in any case: as it was, since a parent put something before it on
+        // purpose (git its exec path), as does a startup file.
+        let further = "../xp:/c/a:/C/Cash/Current/Agent/:/c/b";
+        assert_eq!(first(further), further);
         // First already: as it was, to the letter.
         let there = "/c/CASH/current/agent:/c/a";
         assert_eq!(first(there), there);

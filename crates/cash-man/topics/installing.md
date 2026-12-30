@@ -89,7 +89,8 @@ releases page; a portable cash does not replace itself.
   takes it out; the uninstall does that too.
 - `cash --agent-bash`: `current\agent\bash.exe`, cash by the name Claude Code takes for
   its Bash (`help agents`), and `sh.exe` beside it. The directory is not on Windows' PATH;
-  cash puts it first on its own, so the programs it starts get cash for `sh` and `bash`.
+  cash puts it first on its own when it is not there yet, so the programs it starts get
+  cash for `sh` and `bash`.
 - `cash --claude-code --if-installed`: only when Claude Code is on the machine (a
   `~/.claude` directory, `claude` on PATH, or `~/.local/bin/claude.exe`), Claude Code's
   `settings.json` names that link as its Bash. `cash --remove-claude-code` takes it out;

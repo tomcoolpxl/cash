@@ -86,7 +86,9 @@ where
         // its own `/usr/bin`. A program cash starts (node, make) looks for them on
         // PATH itself, where Windows' directories come before the user's: `bash` was WSL's
         // launcher and `sh` was nothing. Here, so that it is so for the prompt, a script
-        // and `-c` alike, and the startup files may still change it.
+        // and `-c` alike; only when it is not on PATH yet, so a PATH a parent arranged
+        // stays as given (git puts its exec path first and its scripts check that), and
+        // the startup files may still change it.
         if let Some(shells) = own
             .as_deref()
             .and_then(cash_win32::install_layout::shells_directory)

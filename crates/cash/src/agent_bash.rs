@@ -8,9 +8,10 @@
 //!
 //! They are in a directory of their own, never on the user or the machine `PATH`, where a
 //! `bash.exe` would come before Git Bash's and WSL's for every program. cash puts it first on
-//! its own `PATH` as it starts (`cash_win32::install_layout::shells_directory`), so a program
-//! started from cash that looks for `sh` or `bash` gets cash, as one started from Git Bash
-//! gets Git's.
+//! its own `PATH` as it starts, when it is not on it yet
+//! (`cash_win32::install_layout::shells_directory`), so a program started from cash that
+//! looks for `sh` or `bash` gets cash, as one started from Git Bash gets Git's; a PATH a
+//! parent arranged stays as given.
 //!
 //! Both installers make them in the version directory, so `current\agent\bash.exe` is the
 //! new version's after each upgrade, and the old one goes with its directory. A running

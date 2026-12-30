@@ -162,10 +162,13 @@ fn the_links_directory_is_first_on_path_in_every_mode() {
     let script = exe.with_file_name("path.sh");
     std::fs::write(&script, "echo \"$PATH\"\n").unwrap();
     let script = script.to_string_lossy().replace('\\', "/");
-    let expected = format!("{entry}:{}", unix_spelling(Path::new(&system)));
+    let system_entry = unix_spelling(Path::new(&system));
+    let prepended = format!("{entry}:{system_entry}");
 
+    // Further on already: as given, since a parent put something before it on purpose.
     let further_on = format!("{system};{}", links.display());
-    for path in [&system, &further_on] {
+    let as_given = format!("{system_entry}:{}", unix_spelling(&links));
+    for (path, expected) in [(&system, &prepended), (&further_on, &as_given)] {
         for args in [
             &["-c", "echo \"$PATH\""][..],
             &["--sh", "-c", "echo \"$PATH\""],
@@ -174,7 +177,7 @@ fn the_links_directory_is_first_on_path_in_every_mode() {
         ] {
             let out = run_with_path(&exe, args, path);
             assert!(
-                out.stdout.eq_ignore_ascii_case(&expected),
+                out.stdout.eq_ignore_ascii_case(expected),
                 "{args:?}: {} is not {expected}: {}",
                 out.stdout,
                 out.stderr
@@ -182,7 +185,7 @@ fn the_links_directory_is_first_on_path_in_every_mode() {
         }
         // Started by one of the links too.
         let out = run_with_path(&links.join("bash.exe"), &["-c", "echo \"$PATH\""], path);
-        assert!(out.stdout.eq_ignore_ascii_case(&expected), "{}", out.stdout);
+        assert!(out.stdout.eq_ignore_ascii_case(expected), "{}", out.stdout);
     }
 
     let _ = std::fs::remove_dir_all(exe.parent().unwrap());
@@ -269,7 +272,7 @@ fn doctor_says_what_a_program_gets_for_sh_and_bash() {
         finding
             .fix
             .unwrap_or_default()
-            .starts_with("start cash again"),
+            .starts_with("cash puts it first only when"),
         "{report}"
     );
 

@@ -21,11 +21,12 @@ Code's Bash", on by default when Claude Code is on the machine, and `winget inst
 the Scoop install do it by themselves when Claude Code is there.
 
 The `agent` directory holds `sh.exe` too. It is not on Windows' PATH, but cash puts it
-first on its own as it starts, so a program started from cash (`node`, `make`) that looks
-on PATH for `sh` or `bash` gets cash. From PowerShell, `bash` is still WSL's. So it is for
-a program that leaves the search to Windows, which looks in System32 before PATH: in
-Python, `subprocess.run(["bash", ...])` gets WSL's, as it does from Git Bash, and
-`subprocess.run([shutil.which("bash"), ...])` gets cash.
+first on its own as it starts, when it is not on PATH yet, so a program started from cash
+(`node`, `make`) that looks on PATH for `sh` or `bash` gets cash; a PATH a parent
+arranged, or a startup file reorders, stays as given. From PowerShell, `bash` is still
+WSL's. So it is for a program that leaves the search to Windows, which looks in System32
+before PATH: in Python, `subprocess.run(["bash", ...])` gets WSL's, as it does from Git
+Bash, and `subprocess.run([shutil.which("bash"), ...])` gets cash.
 
 `cash --claude-code` does it at any time: it makes the link if needed and sets
 `CLAUDE_CODE_GIT_BASH_PATH` in the `env` block of `~/.claude/settings.json` (or of

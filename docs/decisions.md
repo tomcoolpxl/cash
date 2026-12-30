@@ -473,7 +473,11 @@ those rules. Turned down: the C runtime's encoding for every program, which Cygw
   as "ahead of WSL's bash.exe". A link in the tools directory cannot fix `bash`: the
   user PATH always comes after System32. Git Bash's model was picked: `agent\` holds
   `sh.exe` beside `bash.exe`, both links to cash, and cash puts that directory first on
-  PATH for itself and so for every program it starts, in every mode; from PowerShell or
+  PATH for itself and so for every program it starts, in every mode, but only when it is
+  not on PATH yet: a first build moved it to the front from wherever it was, and
+  git-subtree, which checks that git's exec path is first as git put it, exited 126 in
+  the corpus; a PATH a parent arranged or a startup file reorders stays as given, as Git
+  Bash's children keep theirs. From PowerShell or
   Explorer nothing changes and WSL's `bash.exe` stays theirs, which keeps the earlier
   rule that no `bash.exe` of cash's goes on the user PATH. One program is out of reach:
   Python's `subprocess` leaves the search to `CreateProcess`, which looks in System32
