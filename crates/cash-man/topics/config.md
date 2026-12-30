@@ -66,6 +66,9 @@ cash's own:
   programs outside cash can run; `--unlink-tools` removes them.
 - `cash --agent-bash`: `agent\bash.exe` beside `cash.exe`, a hard link to it, for Claude
   Code, which takes a Bash only by that name (see `help agents`). Both installers make it.
+- `cash --claude-code`: that link, then `CLAUDE_CODE_GIT_BASH_PATH` set to it in the `env`
+  block of Claude Code's `~/.claude/settings.json`; `--remove-claude-code` takes the
+  setting out when it names a cash link.
 - `--disable-color`, `--disable-bracketed-paste`, `--noenv`, `--xtrace-file FILE`.
 
 `cash doctor` and `cash help` give way to a script of that name in the current directory.

@@ -293,8 +293,9 @@ fn edit_menus(local: &Path, edit: impl Fn(&str) -> Option<String>) -> Vec<PathBu
 }
 
 /// Write `path` whole or not at all: a file beside it, renamed over it, so Terminal,
-/// which rereads the file as it changes, never sees half of it.
-fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
+/// which rereads the file as it changes, never sees half of it. Claude Code's settings
+/// file is written the same way ([`crate::claude_code`]).
+pub(crate) fn replace_file(path: &Path, text: &str) -> std::io::Result<()> {
     // The file a symbolic link names, as dotfile managers link settings.json: the rename
     // put a file where the link was (BIN-10).
     let target = if std::fs::symlink_metadata(path)?.file_type().is_symlink() {
@@ -335,7 +336,7 @@ fn fragment_json(exe: &str, font: Option<&str>) -> String {
 }
 
 /// `text` as a JSON string literal.
-fn json_string(text: &str) -> String {
+pub(crate) fn json_string(text: &str) -> String {
     let mut out = String::with_capacity(text.len() + 2);
     out.push('"');
     for c in text.chars() {

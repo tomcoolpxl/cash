@@ -12,7 +12,7 @@
 ; the Scoop channel and this one share one implementation.
 ;
 ; Silent: cash-vX.Y.Z-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART
-;         [/DIR="C:\path"] [/TASKS="links,explorer,scoop" | /TASKS=""] [/LOG="file"]
+;         [/DIR="C:\path"] [/TASKS="links,explorer,sh,claude,scoop" | /TASKS=""] [/LOG="file"]
 
 #ifndef AppVersion
   #error Pass /DAppVersion=X.Y.Z
@@ -66,6 +66,9 @@ Name: "links"; Description: "Make the tools programs on PATH (ls.exe, sed.exe, a
 Name: "scoop"; Description: "Also install Scoop, a package manager for command-line tools (runs Scoop's own installer)"; GroupDescription: "Tools:"; Flags: unchecked
 Name: "explorer"; Description: "Add ""Open cash here"" to Explorer's menu of a directory"; GroupDescription: "Explorer:"
 Name: "sh"; Description: "Open .sh scripts with cash (where Git Bash has them, cash joins ""Open with"")"; GroupDescription: "Explorer:"
+; Unchecked here; the Select Tasks page ticks it when Claude Code is on the machine
+; (HasClaudeCode in [Code]), since a flag cannot vary at run time.
+Name: "claude"; Description: "Use cash as Claude Code's Bash (sets CLAUDE_CODE_GIT_BASH_PATH in its settings.json)"; GroupDescription: "AI agents:"; Flags: unchecked
 
 [Icons]
 ; The Start menu's cash: Windows Terminal with cash's profile, or cash in a console
@@ -95,6 +98,11 @@ Filename: "{app}\current\cash.exe"; Parameters: "--remove-explorer-menu"; Tasks:
 ; .sh scripts (D87), the same way.
 Filename: "{app}\current\cash.exe"; Parameters: "--associate-sh"; Tasks: sh; Flags: runhidden waituntilterminated; StatusMsg: "Opening .sh scripts with cash..."
 Filename: "{app}\current\cash.exe"; Parameters: "--remove-sh-association"; Tasks: not sh; Flags: runhidden waituntilterminated
+; Claude Code's settings.json, through `current`; an unchecked task runs nothing, so a user
+; who unticks it keeps what they have. A silent install (winget's /TASKS has `claude`) acts
+; only when cash finds Claude Code on the machine.
+Filename: "{app}\current\cash.exe"; Parameters: "--claude-code"; Tasks: claude; Check: not WizardSilent; Flags: runhidden waituntilterminated; StatusMsg: "Pointing Claude Code at cash..."
+Filename: "{app}\current\cash.exe"; Parameters: "--claude-code --if-installed"; Tasks: claude; Check: WizardSilent; Flags: runhidden waituntilterminated; StatusMsg: "Pointing Claude Code at cash..."
 Filename: "{app}\{#AppVersion}\cash.exe"; Description: "Open cash"; Flags: postinstall nowait skipifsilent
 
 [UninstallRun]
@@ -156,6 +164,44 @@ end;
 function HasTerminal(): Boolean;
 begin
   Result := FileExists(TerminalExe(''));
+end;
+
+// Claude Code is on the machine: its settings directory, `claude` on PATH, or the native
+// install's claude.exe. The desktop app and the VS Code extension make ~/.claude.
+function HasClaudeCode(): Boolean;
+var
+  Profile: String;
+begin
+  Profile := ExpandConstant('{%USERPROFILE}');
+  Result := DirExists(Profile + '\.claude') or
+            (FileSearch('claude.exe', GetEnv('PATH')) <> '') or
+            (FileSearch('claude.cmd', GetEnv('PATH')) <> '') or
+            FileExists(Profile + '\.local\bin\claude.exe');
+end;
+
+// The claude task is ticked once, when the Select Tasks page first shows, if Claude Code
+// is there and no earlier install offered the task: then UsePreviousTasks has restored
+// the user's own choice, ticked or not, and that stands. A silent install takes /TASKS.
+var
+  ClaudeTicked: Boolean;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if (CurPageID = wpSelectTasks) and not ClaudeTicked then
+  begin
+    ClaudeTicked := True;
+    if (GetPreviousData('ClaudeTask', '') = '') and HasClaudeCode() then
+    begin
+      WizardSelectTasks('claude');
+      Log('Claude Code found: the claude task is ticked');
+    end;
+  end;
+end;
+
+// Marks that this install offered the claude task, for the next one's CurPageChanged.
+procedure RegisterPreviousData(PreviousDataKey: Integer);
+begin
+  SetPreviousData(PreviousDataKey, 'ClaudeTask', 'offered');
 end;
 
 // A cash that Scoop installed is Scoop's to upgrade: refuse, pointing there.

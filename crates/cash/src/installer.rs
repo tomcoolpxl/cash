@@ -6,7 +6,8 @@
 //! --install-finish ROOT`, which does for this channel what Scoop's manifest does for
 //! Scoop's, from one implementation: points the `current` junction at the version directory,
 //! puts `current` on the user PATH, writes the Windows Terminal profile, makes
-//! `agent\bash.exe` for Claude Code, makes or refreshes the tool links, writes a starter
+//! `agent\bash.exe` for Claude Code (and names it in Claude Code's settings again when an
+//! earlier install did), makes or refreshes the tool links, writes a starter
 //! `~/.bashrc` once, and sweeps the version directories no process runs. A running `cash.exe` is never touched: a window that is open
 //! keeps its version, new tabs get the new one. The uninstaller runs `--install-remove`
 //! before it deletes the files; the user's `~/.bashrc`, history and config stay. `cash
@@ -207,6 +208,16 @@ fn finish(exe: &Path, options: &FinishOptions) -> Result<(), String> {
             shown(&crate::agent_bash::stable_path(exe))
         )),
         Err(e) => eprintln!("cash: cannot make the bash.exe for Claude Code: {e}"),
+    }
+
+    // Claude Code's settings, written again for this install when they name a cash link
+    // (the setup's task runs `--claude-code` itself), so a move between Scoop's install and
+    // the setup's follows. Not a reason to stop.
+    if crate::claude_code::is_set() {
+        match crate::claude_code::write_for(&crate::agent_bash::stable_path(exe)) {
+            Ok(written) => say.line(&written.line()),
+            Err(e) => eprintln!("cash: cannot set Claude Code's Bash: {e}"),
+        }
     }
 
     // The links are hard links to this exe, so an upgrade refreshes them whenever an
@@ -441,6 +452,11 @@ fn remove_install(root: &Path, quiet: bool) -> u8 {
     }
     match crate::sh_association::remove_quietly() {
         Ok(true) => say.line(".sh scripts no longer open with cash"),
+        Ok(false) => {}
+        Err(message) => failures.push(message),
+    }
+    match crate::claude_code::remove_quietly() {
+        Ok(true) => say.line("Claude Code's settings no longer name cash as its Bash"),
         Ok(false) => {}
         Err(message) => failures.push(message),
     }

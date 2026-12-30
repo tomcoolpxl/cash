@@ -53,22 +53,15 @@ pub fn command(args: &[String]) -> Option<u8> {
             return Some(1);
         }
     };
-    match make(&exe) {
-        Ok(made) => {
-            let path = stable_path(&exe);
+    match make_and_say(&exe) {
+        Ok(path) => {
             let shown = cash_win32::path::to_backslash(&path);
-            println!(
-                "cash: {shown} {}",
-                match made {
-                    Made::Made => "made, a link to this cash",
-                    Made::Current => "is this cash already",
-                }
-            );
             println!(
                 "For Claude Code, in ~/.claude/settings.json:\n  \"env\": {{ \
                  \"CLAUDE_CODE_GIT_BASH_PATH\": \"{}\" }}",
                 shown.replace('\\', "\\\\")
             );
+            println!("or run: cash --claude-code, which writes it for you");
             Some(0)
         }
         Err(message) => {
@@ -76,6 +69,26 @@ pub fn command(args: &[String]) -> Option<u8> {
             Some(1)
         }
     }
+}
+
+/// [`make`] the link beside `exe` and say so in one line; the path Claude Code should
+/// name it by, [`stable_path`].
+///
+/// # Errors
+///
+/// The directory or the link that could not be made, named.
+pub fn make_and_say(exe: &Path) -> Result<PathBuf, String> {
+    let made = make(exe)?;
+    let path = stable_path(exe);
+    println!(
+        "cash: {} {}",
+        cash_win32::path::to_backslash(&path),
+        match made {
+            Made::Made => "made, a link to this cash",
+            Made::Current => "is this cash already",
+        }
+    );
+    Ok(path)
 }
 
 /// `agent\bash.exe` beside `exe`, a hard link to it, made or made again.

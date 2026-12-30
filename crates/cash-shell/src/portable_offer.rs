@@ -4,8 +4,9 @@
 //! `scoop\apps\`) nor the installer's (a version directory with a `current` junction beside
 //! it), which each set the machine up as they are installed. The zip sets up nothing, so
 //! the first interactive shell asks, once, whether to put cash on the user PATH, add the
-//! Windows Terminal profile, and put the tools on PATH for other programs. Enter means no,
-//! and nothing on the machine changes without a yes.
+//! Windows Terminal profile, put the tools on PATH for other programs, and, where Claude
+//! Code is, point Claude Code at cash as its Bash. Enter means no, and nothing on the
+//! machine changes without a yes.
 //!
 //! The answers are kept in `%LOCALAPPDATA%\cash\portable-offer`, and the offer is never
 //! made again while that file exists; `CASH_NO_OFFER` set in the environment, or by a
@@ -15,8 +16,8 @@
 //!
 //! The questions are read with the console reader the `read` builtin uses, so Ctrl-C at a
 //! question means no to the rest and the prompt follows. A yes runs the command the help
-//! names for doing it by hand, `cash --add-to-path`, `cash --terminal-profile` or `cash
-//! --link-tools --add-to-path`, as this `cash.exe` run again, so what it prints is the
+//! names for doing it by hand, `cash --add-to-path`, `cash --terminal-profile`, `cash
+//! --link-tools --add-to-path` or `cash --claude-code`, as this `cash.exe` run again, so what it prints is the
 //! command's own, and there is one implementation of each.
 
 use std::io::{IsTerminal as _, Write as _};
@@ -31,11 +32,21 @@ pub const SKIP_VAR: &str = "CASH_NO_OFFER";
 /// The file the answers are kept in, under `%LOCALAPPDATA%\cash`.
 const MARKER: &str = "portable-offer";
 
-const INTRO: &str = "This cash runs from the zip you unpacked. Three things it can set up for you \
-                     (Enter = no):";
+/// The first line of the offer, counting the questions asked.
+fn intro(count: usize) -> String {
+    let count = match count {
+        3 => "Three",
+        4 => "Four",
+        _ => "Some",
+    };
+    format!(
+        "This cash runs from the zip you unpacked. {count} things it can set up for you (Enter = no):"
+    )
+}
 
 /// The questions, in the order asked: the key the answer is kept under, and the question.
-const QUESTIONS: [(&str, &str); 3] = [
+/// The last is asked only where Claude Code is ([`asked`]).
+const QUESTIONS: [(&str, &str); 4] = [
     (
         "path",
         "Put cash on your PATH, so `cash` works from any window? [y/N] ",
@@ -48,7 +59,20 @@ const QUESTIONS: [(&str, &str); 3] = [
         "links",
         "Put its tools (ls.exe, sed.exe, awk.exe, ...) on your PATH for other programs? [y/N] ",
     ),
+    (
+        "claude",
+        "Point Claude Code at cash as its Bash, instead of Git Bash? [y/N] ",
+    ),
 ];
+
+/// The questions asked on this machine: the one about Claude Code only where Claude Code
+/// is (`claude_code`).
+pub(crate) fn asked(claude_code: bool) -> Vec<(&'static str, &'static str)> {
+    QUESTIONS
+        .into_iter()
+        .filter(|(key, _)| claude_code || *key != "claude")
+        .collect()
+}
 
 /// What decides whether the offer is made; every one of them has to hold.
 #[derive(Debug, Clone, Copy)]
@@ -80,6 +104,7 @@ pub(crate) struct Answers {
     pub path: bool,
     pub profile: bool,
     pub links: bool,
+    pub claude: bool,
 }
 
 impl Answers {
@@ -88,6 +113,7 @@ impl Answers {
             "path" => self.path = yes,
             "profile" => self.profile = yes,
             "links" => self.links = yes,
+            "claude" => self.claude = yes,
             _ => {}
         }
     }
@@ -101,14 +127,17 @@ pub(crate) fn is_yes(line: &str) -> bool {
 }
 
 /// The marker's text: the day the offer was made, then one line a question, `yes` or
-/// `no`.
+/// `no`. A question not asked, as Claude Code's where there is none, is no. A marker
+/// written before the question about Claude Code has no `claude=` line, and counts as
+/// asked all the same: the marker's being there is what counts.
 pub(crate) fn marker_text(answers: Answers, date: &str) -> String {
     let word = |yes: bool| if yes { "yes" } else { "no" };
     format!(
-        "asked={date}\npath={}\nprofile={}\nlinks={}\n",
+        "asked={date}\npath={}\nprofile={}\nlinks={}\nclaude={}\n",
         word(answers.path),
         word(answers.profile),
-        word(answers.links)
+        word(answers.links),
+        word(answers.claude)
     )
 }
 
@@ -197,8 +226,9 @@ pub(crate) fn run(shell: &cash_core::Shell<impl cash_core::ShellExtensions>) {
 /// otherwise than at Enter (Ctrl-C, Ctrl-D, a console gone) is no to it and to the rest.
 fn ask(terminal: &mut Terminal, exe: &Path) -> Answers {
     let mut answers = Answers::default();
-    say(INTRO);
-    for (key, question) in QUESTIONS {
+    let questions = asked(cash_win32::claude_code::detected());
+    say(&intro(questions.len()));
+    for (key, question) in questions {
         let mut out = std::io::stdout().lock();
         let _ = write!(out, "  {question}");
         let _ = out.flush();
@@ -221,6 +251,7 @@ fn act(key: &str, exe: &Path) {
         "path" => run_own(exe, &["--add-to-path"]),
         "profile" => run_own(exe, &["--terminal-profile"]),
         "links" => run_own(exe, &["--link-tools", "--add-to-path"]),
+        "claude" => run_own(exe, &["--claude-code"]),
         _ => {}
     }
 }
@@ -311,34 +342,48 @@ mod tests {
             path: true,
             profile: false,
             links: true,
+            claude: true,
         };
         let text = marker_text(answers, "2026-10-06");
-        assert_eq!(text, "asked=2026-10-06\npath=yes\nprofile=no\nlinks=yes\n");
+        assert_eq!(
+            text,
+            "asked=2026-10-06\npath=yes\nprofile=no\nlinks=yes\nclaude=yes\n"
+        );
         assert_eq!(parse_marker(&text), answers);
         assert_eq!(
             marker_text(Answers::default(), "2026-10-06"),
-            "asked=2026-10-06\npath=no\nprofile=no\nlinks=no\n"
+            "asked=2026-10-06\npath=no\nprofile=no\nlinks=no\nclaude=no\n"
+        );
+        // A marker from before the question about Claude Code: that one is no.
+        assert_eq!(
+            parse_marker("asked=2026-10-06\npath=yes\nprofile=no\nlinks=no\n"),
+            Answers {
+                path: true,
+                ..Answers::default()
+            }
         );
         // Lines out of order, blank or unknown are taken in their stride.
         assert_eq!(
             parse_marker("links = yes\n\nprofile=maybe\nasked=x\n"),
             Answers {
-                path: false,
-                profile: false,
                 links: true,
+                ..Answers::default()
             }
         );
         assert_eq!(parse_marker(""), Answers::default());
     }
 
     #[test]
-    fn the_questions_are_three_in_the_order_path_profile_links() {
-        let keys: Vec<&str> = QUESTIONS.iter().map(|(key, _)| *key).collect();
-        assert_eq!(keys, ["path", "profile", "links"]);
+    fn the_questions_are_path_profile_links_and_claude_only_where_claude_code_is() {
+        let keys =
+            |claude_code| -> Vec<&str> { asked(claude_code).iter().map(|(key, _)| *key).collect() };
+        assert_eq!(keys(false), ["path", "profile", "links"]);
+        assert_eq!(keys(true), ["path", "profile", "links", "claude"]);
         for (_, question) in QUESTIONS {
             assert!(question.ends_with("[y/N] "), "{question}");
         }
-        assert!(INTRO.contains("Three things"));
+        assert!(intro(3).contains("Three things"));
+        assert!(intro(4).contains("Four things"));
     }
 
     #[test]

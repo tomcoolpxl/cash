@@ -195,7 +195,10 @@ missing tools, BusyBox applets masquerading as fuller implementations, DOS `find
 Claude Code can run its Bash tool in cash itself, so that no second shell reads the
 commands. It takes a Bash only by the file name `bash.exe`, which both installers
 provide as `current\agent\bash.exe`, a link to cash outside PATH (`cash --agent-bash`
-makes it for any other copy and prints the path). In `~/.claude/settings.json`:
+makes it for any other copy and prints the path). When Claude Code is on the machine, the
+setup (its option "Use cash as Claude Code's Bash"), `winget install` and the Scoop install
+point it there; `cash --claude-code` does it at any time and `cash --remove-claude-code`
+undoes it. The line they write in `~/.claude/settings.json`:
 
 ```json
 { "env": { "CLAUDE_CODE_GIT_BASH_PATH": "C:\\Users\\me\\AppData\\Local\\Programs\\cash\\current\\agent\\bash.exe" } }

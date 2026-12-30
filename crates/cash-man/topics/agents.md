@@ -16,17 +16,29 @@ Claude Code on Windows can run its Bash tool in cash itself, so that only cash r
 each command and none of the rules below apply. It takes the shell that
 `CLAUDE_CODE_GIT_BASH_PATH` names, but only a file called `bash.exe`; it passes a
 `cash.exe` over for Git Bash. Both installers make `current\agent\bash.exe`, a link to
-cash in a directory that is not on PATH; `cash --agent-bash` makes one beside any other
-`cash.exe` and prints the line for `~/.claude/settings.json`, with its own path:
+cash in a directory that is not on PATH, and both can point Claude Code at it: the setup
+has the option "Use cash as Claude Code's Bash", on by default when Claude Code is on the
+machine, and `winget install` and the Scoop install do it by themselves when Claude Code
+is there.
+`cash --claude-code` does it at any time: it makes the link if needed and sets
+`CLAUDE_CODE_GIT_BASH_PATH` in the `env` block of `~/.claude/settings.json` (or of
+`settings.json` in `CLAUDE_CONFIG_DIR`), leaving the rest of the file as it is, and prints
+a value it replaces. A file that is not strict JSON is left alone, with the line to paste.
+`cash --remove-claude-code` takes the setting out again, only when it names a cash link;
+uninstalling cash does that too.
+
+To edit the file yourself, `cash --agent-bash` makes the link beside any other `cash.exe`
+and prints the line for `~/.claude/settings.json`, with its own path:
 
     "env": { "CLAUDE_CODE_GIT_BASH_PATH":
              "C:\\Users\\me\\scoop\\apps\\cash\\current\\agent\\bash.exe" }
 
 The Claude desktop app reads the same file, but a `CLAUDE_CODE_GIT_BASH_PATH` already in
-Windows' environment wins over it, so leave it out of there. Start Claude Code (or the
-app) again after the change. Its commands then run as `bash.exe -c` login
-shells: `~/.bash_profile` or `~/.profile` is read, so keep anything that prints or waits
-for a key out of them, or behind `[[ $- == *i* ]]`.
+Windows' environment wins over it, so leave it out of there; `cash --claude-code` says
+when it finds one and leaves it. Start Claude Code (or the app) again after the change.
+Its commands then run as `bash.exe -c` login shells: `~/.bash_profile` or `~/.profile` is
+read, so keep anything that prints or waits for a key out of them, or behind
+`[[ $- == *i* ]]`.
 
 Claude Code starts its shell with no console. On Windows 11 24H2 and later cash then
 makes itself a console without a window just before it starts its first program, and

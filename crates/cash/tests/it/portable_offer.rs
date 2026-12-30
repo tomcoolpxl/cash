@@ -1,6 +1,6 @@
 //! The offer a portable cash makes once, at its first interactive prompt: to put cash on
-//! the user PATH, add the Windows Terminal profile, and put its tools on PATH for other
-//! programs. The test's `cash.exe` is copied into a scratch directory, which makes it
+//! the user PATH, add the Windows Terminal profile, put its tools on PATH for other
+//! programs, and, where Claude Code is, point Claude Code at cash. The test's `cash.exe` is copied into a scratch directory, which makes it
 //! portable (neither Scoop's `scoop\apps\` nor the installer's version directory with a
 //! `current` junction beside it), and started on a pseudo console. Each test has a home,
 //! a `LOCALAPPDATA` and a user `Path` key of its own, so nothing of the developer's is
@@ -38,6 +38,7 @@ const INTRO: &str = "This cash runs from the zip you unpacked";
 const ASK_PATH: &str = "Put cash on your PATH";
 const ASK_PROFILE: &str = "profile to Windows Terminal";
 const ASK_LINKS: &str = "on your PATH for other programs";
+const ASK_CLAUDE: &str = "Point Claude Code at cash";
 
 const PROMPT: &str = "PROMPT$";
 
@@ -119,6 +120,10 @@ impl Portable {
             ("LOCALAPPDATA", path(&self.local)),
             ("CASH_USER_ENVIRONMENT_KEY", self.key.clone()),
             ("CASH_FONTS_KEY", NO_FONTS.to_owned()),
+            // Claude Code is not on this machine unless a test says it is, and its
+            // settings are the test's own.
+            ("CASH_CLAUDE_CODE_DETECTED", "0".to_owned()),
+            ("CLAUDE_CONFIG_DIR", path(&self.home.join(".claude"))),
             ("PS1", "PROMPT$ ".to_owned()),
             ("HISTFILE", String::new()),
         ]
@@ -141,7 +146,16 @@ impl Portable {
                 .copied()
                 .filter(|(name, _)| !overridden(name))
                 .collect();
-            env.extend(own.iter().map(|(name, value)| (*name, value.as_str())));
+            // One entry a name: what `extra` sets replaces this install's own.
+            env.extend(
+                own.iter()
+                    .filter(|(name, _)| {
+                        !extra
+                            .iter()
+                            .any(|(each, _)| each.eq_ignore_ascii_case(name))
+                    })
+                    .map(|(name, value)| (*name, value.as_str())),
+            );
             env.extend(extra.iter().copied());
             ConPtySession::start_in(
                 &self.exe,
@@ -274,7 +288,7 @@ fn the_offer_is_made_once_and_enter_means_no() {
     portable.assert_untouched();
     assert_eq!(
         marker_lines(&portable),
-        ["path=no", "profile=no", "links=no"]
+        ["path=no", "profile=no", "links=no", "claude=no"]
     );
 
     // Asked and answered: the next shell goes straight to its prompt.
@@ -319,7 +333,54 @@ fn yes_puts_cash_on_path_writes_the_profile_and_links_the_tools() {
 
     assert_eq!(
         marker_lines(&portable),
-        ["path=yes", "profile=yes", "links=yes"]
+        ["path=yes", "profile=yes", "links=yes", "claude=no"]
+    );
+}
+
+/// Where Claude Code is, a fourth question: a yes makes `agent\bash.exe` beside the exe
+/// and names it in Claude Code's settings file; no to the rest sets nothing else up.
+#[test]
+fn where_claude_code_is_a_fourth_question_points_it_at_cash() {
+    let portable = Portable::new("claude");
+    let mut session = portable.interactive(&[("CASH_CLAUDE_CODE_DETECTED", "1")]);
+    session.expect("Four things", STUCK).expect("the offer");
+    for question in [ASK_PATH, ASK_PROFILE, ASK_LINKS] {
+        session.expect(question, STUCK).expect("the question");
+        session.send("\r").unwrap();
+    }
+    session.expect(ASK_CLAUDE, STUCK).expect("the question");
+    session.send("y\r").unwrap();
+    let output = exit_at_prompt(session);
+    assert_eq!(output.matches("[y/N]").count(), 4, "{output}");
+    assert!(
+        output.contains("Claude Code runs") && output.contains("as its Bash"),
+        "{output}"
+    );
+
+    let settings =
+        std::fs::read_to_string(portable.home.join(".claude").join("settings.json")).unwrap();
+    assert!(
+        settings
+            .to_lowercase()
+            .contains(r#""claude_code_git_bash_path": ""#)
+            && settings
+                .to_lowercase()
+                .contains(r"\\unpacked\\agent\\bash.exe"),
+        "{settings}"
+    );
+    assert!(
+        portable
+            .exe
+            .parent()
+            .unwrap()
+            .join("agent")
+            .join("bash.exe")
+            .is_file()
+    );
+    portable.assert_untouched();
+    assert_eq!(
+        marker_lines(&portable),
+        ["path=no", "profile=no", "links=no", "claude=yes"]
     );
 }
 
@@ -410,6 +471,6 @@ fn ctrl_c_at_the_first_question_is_no_to_all() {
     portable.assert_untouched();
     assert_eq!(
         marker_lines(&portable),
-        ["path=no", "profile=no", "links=no"]
+        ["path=no", "profile=no", "links=no", "claude=no"]
     );
 }

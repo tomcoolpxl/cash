@@ -86,6 +86,8 @@ impl Install {
             .env("HOME", &self.home)
             .env("USERPROFILE", &self.home)
             .env("LOCALAPPDATA", &self.local)
+            // Claude Code's settings under the test's home, never the developer's own.
+            .env_remove("CLAUDE_CONFIG_DIR")
             .env("CASH_USER_ENVIRONMENT_KEY", &self.key)
             .env("CASH_CLASSES_KEY", self.classes())
             .env("CASH_FONTS_KEY", NO_FONTS)

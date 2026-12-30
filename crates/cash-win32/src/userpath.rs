@@ -6,6 +6,8 @@
 //! reads the value expanded and writes it back as a plain `REG_SZ`, baking every
 //! `%USERPROFILE%` into a fixed path (dotnet/runtime#1442). Here the value keeps its type,
 //! `REG_EXPAND_SZ` on a stock Windows, and every entry but cash's is left as it was.
+//! Other variables of the user's and the machine's environment are read here too, never
+//! written, for `cash --claude-code`.
 
 use std::io;
 use std::path::Path;
@@ -85,6 +87,24 @@ pub fn contains(dir: &Path) -> bool {
 pub fn machine_contains(dir: &Path) -> bool {
     read_value(HKEY_LOCAL_MACHINE, MACHINE_ENVIRONMENT)
         .is_ok_and(|(value, _)| value.is_some_and(|value| lists(&value, dir)))
+}
+
+/// The variable `name` as Windows' user environment stores it, `%VAR%` unexpanded.
+///
+/// Read from `HKEY_CURRENT_USER\Environment`, not from the process's own environment,
+/// which a parent may have added to; `None` when it is not set there.
+pub fn user_variable(name: &str) -> Option<String> {
+    read_named(HKEY_CURRENT_USER, &key_name(), name)
+        .ok()
+        .and_then(|(value, _)| value)
+}
+
+/// The variable `name` as the machine's environment stores it, in `HKEY_LOCAL_MACHINE`;
+/// `None` when it is not set there.
+pub fn machine_variable(name: &str) -> Option<String> {
+    read_named(HKEY_LOCAL_MACHINE, MACHINE_ENVIRONMENT, name)
+        .ok()
+        .and_then(|(value, _)| value)
 }
 
 /// Whether an entry of a `Path` value names `dir`: `%VAR%` expanded, quotes, case, slash
@@ -176,8 +196,14 @@ fn read() -> io::Result<(Option<String>, REG_VALUE_TYPE)> {
 /// The `Path` value of `key` under `root`, as stored, and its type; `None` when there is
 /// no such value.
 fn read_value(root: HKEY, key: &str) -> io::Result<(Option<String>, REG_VALUE_TYPE)> {
+    read_named(root, key, VALUE)
+}
+
+/// The string value `name` of `key` under `root`, as stored, and its type; `None` when
+/// there is no such value.
+fn read_named(root: HKEY, key: &str, name: &str) -> io::Result<(Option<String>, REG_VALUE_TYPE)> {
     let key = to_wide_nul(key);
-    let name = to_wide_nul(VALUE);
+    let name = to_wide_nul(name);
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND;
     let mut buffer: Vec<u16> = vec![0; 1024];
     loop {

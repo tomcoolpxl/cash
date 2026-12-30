@@ -445,6 +445,26 @@ those rules. Turned down: the C runtime's encoding for every program, which Cygw
   variable alone (`shopt` shows the state and has a page), a `PreToolUse` hook (it is
   the agent's own configuration, which the user did not want to lean on), and
   inheriting the guard through the environment as `unixpaths` is.
+- **cash points Claude Code at itself as a setup option** (the user, 2026-12-30): both
+  installers made `current\agent\bash.exe` on every machine, but the line that makes
+  Claude Code use it, `CLAUDE_CODE_GIT_BASH_PATH` in the `env` block of
+  `~/.claude/settings.json`, was only printed by `--agent-bash` for the user to paste.
+  Claude Code is the only agent with a shell setting (Codex, Copilot CLI, Cursor's agent
+  and Kiro hard-code PowerShell, Gemini CLI runs cmd or PowerShell), so the option is
+  "Use cash as Claude Code's Bash", built so a second agent is one more entry. One
+  command, `cash --claude-code`, does the work and the setup task, the Scoop manifest, the
+  portable offer and `--install-finish` call it; `--remove-claude-code` and the
+  uninstallers undo it, only when the value is a cash link. The settings file is edited
+  at text level, as Windows Terminal's is, never rewritten through a JSON library; a
+  file that is not strict JSON is left alone with the line to paste, since Claude Code
+  reports a comment or a trailing comma as a settings error. Picked by the user:
+  everywhere, and the setup task on by default when Claude Code is on the machine (its
+  settings directory, `claude` on PATH or the native `claude.exe`), off when it is not;
+  the silent setup (winget) and Scoop run `--claude-code --if-installed`, so detection
+  lives in cash alone. Taken as recommended, the user away: a `CLAUDE_CODE_GIT_BASH_PATH`
+  in Windows' environment is reported and left, since it wins for the desktop app and
+  cash did not put it there; an existing value is replaced and printed. The design, with
+  its sources, is `research/claude-code-setup-design.md`.
 
 ## 4. Processes, jobs and signals
 

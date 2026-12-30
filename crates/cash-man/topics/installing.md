@@ -12,7 +12,7 @@ version, puts `current` on your PATH so `cash` is a command everywhere, adds the
 Terminal profile and a Start-menu entry, makes `current\agent\bash.exe` for Claude Code
 (`help agents`), and writes the starter `~/.bashrc` the first time. The Start-menu entry
 opens Windows Terminal with the cash profile (cash in a console window on a Windows
-without Terminal). Three options:
+without Terminal). The options:
 
 - **Make the tools programs on PATH**, on by default: `ls.exe`, `sed.exe`, `awk.exe` and
   the rest in `%LOCALAPPDATA%\Programs\cash\bin`, first on your user PATH, so editors,
@@ -26,21 +26,27 @@ without Terminal). Three options:
   and cash joins the "Open with" menu; a choice made there, or in Settings > Apps >
   Default apps, wins. `cash --associate-sh` and `cash --remove-sh-association` do the
   same at any time.
+- **Use cash as Claude Code's Bash**, on by default when Claude Code is on the machine:
+  sets `CLAUDE_CODE_GIT_BASH_PATH` in the `env` block of `~/.claude/settings.json` to
+  `current\agent\bash.exe` (`help agents`). Unticked, it leaves the file as it is.
+  `cash --claude-code` and `cash --remove-claude-code` do the same at any time.
 - **Also install Scoop**, off by default: runs Scoop's own installer last, for the rest of
   your command-line tools (`scoop install jq`).
 
 `winget install tomcoolpxl.cash` downloads this setup and runs it silently, with the
-three options that are on by default. Either way, the setup will not install beside a
-cash that Scoop installed. For scripts, the setup runs silently:
+tool links, the Explorer entry, the `.sh` association, and cash as Claude Code's Bash when
+Claude Code is on the machine. Either way, the setup will not install beside a cash
+that Scoop installed. For scripts, the setup runs silently:
 
     ./cash-v1.5.0-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART \
-        /TASKS=links,explorer,sh,scoop
+        /TASKS=links,explorer,sh,claude,scoop
 
 `/DIR=` names another directory; `/TASKS=` lists the options to turn on (`links`,
-`explorer`, `sh`, `scoop`), none when empty. Uninstall from Settings > Apps > Installed
-apps: the tool links, the Terminal profile, the Start-menu and Explorer entries, the
-`.sh` association, the PATH entries and the files go; your `~/.bashrc`, history and
-config stay.
+`explorer`, `sh`, `claude`, `scoop`), none when empty; in a silent install `claude` acts
+only when Claude Code is on the machine. Uninstall from Settings > Apps >
+Installed apps: the tool links, the Terminal profile, the Start-menu and Explorer
+entries, the `.sh` association, Claude Code's setting when it names cash, the PATH
+entries and the files go; your `~/.bashrc`, history and config stay.
 
 The setup is not signed. Downloaded with a browser, Windows shows SmartScreen's
 "unknown publisher" prompt once; "More info", then "Run anyway". A download by winget or
@@ -76,14 +82,17 @@ releases page; a portable cash does not replace itself.
 ## What the Scoop install does
 
 `scoop install cash` puts `cash.exe` in place, adds a cash entry to the Start menu's
-"Scoop Apps" (Windows Terminal with the cash profile), and runs four things, each
-quietly:
+"Scoop Apps" (Windows Terminal with the cash profile), and runs these, each quietly:
 
 - `cash --terminal-profile`: a "cash" profile in Windows Terminal, with the logo and
   command marks on. Restart Terminal if it does not show. `cash --remove-terminal-profile`
   takes it out; the uninstall does that too.
 - `cash --agent-bash`: `current\agent\bash.exe`, cash by the name Claude Code takes for
   its Bash (`help agents`), in a directory that is not on PATH.
+- `cash --claude-code --if-installed`: only when Claude Code is on the machine (a
+  `~/.claude` directory, `claude` on PATH, or `~/.local/bin/claude.exe`), Claude Code's
+  `settings.json` names that link as its Bash. `cash --remove-claude-code` takes it out;
+  `scoop uninstall cash` does too.
 - `cash --link-tools`: when you have asked for the tool links before (below), they are
   refreshed to point at the new `cash.exe`.
 - `cash --init-rc --once`: the first time only, and only when you have neither `~/.bashrc`

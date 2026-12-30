@@ -3978,3 +3978,18 @@ the ansi case timed out under load; `croot`'s top line keeping its mode in sight
   `-c` command whole, and a 40 KB one fails to start with "File name too long", status
   126; the 8 KB cut in the reports is MSYS2's argv transport. `help agents`, `help
   shopt`, `help vars` and the README say so.
+- **cash as Claude Code's Bash is a setup option** (the user, 2026-12-30: the link was made
+  on every machine, but nobody was told to point Claude Code at it). `cash --claude-code`
+  makes `agent\bash.exe` if needed and sets `CLAUDE_CODE_GIT_BASH_PATH` in the `env`
+  block of Claude Code's user `settings.json` (`CLAUDE_CONFIG_DIR` or `~/.claude`) to
+  `current\agent\bash.exe`, with a text-level edit that leaves the rest of the file as it
+  is; it replaces another value and prints it, says so when the value is there already,
+  refuses a file that is not strict JSON with the line to paste, and reports a variable
+  set in Windows' environment, which wins for the desktop app. `--if-installed` acts
+  only when Claude Code is on the machine. `cash --remove-claude-code` takes the key out
+  when it holds a cash link. The setup has the task "Use cash as Claude Code's Bash",
+  ticked when Claude Code is found; a silent install (winget) and Scoop's post-install run
+  `--claude-code --if-installed`; the portable offer asks when Claude Code is found;
+  `--install-finish` rewrites a cash link for the new install, and both uninstallers run
+  the remover. Documented in `help agents`, `help installing`, `help config` and the
+  README; the Scoop manifest change must be synced to the bucket at the next release.

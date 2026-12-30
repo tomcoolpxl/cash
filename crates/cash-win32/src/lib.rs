@@ -21,6 +21,8 @@ compile_error!("cash builds only on Windows (spec D43)");
 /// Accounts and their rights, for `sudo`, `su` and `cash doctor`.
 pub mod account;
 pub mod children;
+// Claude Code's settings file, and whether Claude Code is on this machine.
+pub mod claude_code;
 // The user's shell verbs in Explorer's menus, for "Open cash here".
 pub mod classes;
 // The clipboard's text, for `pbcopy` and `pbpaste`.

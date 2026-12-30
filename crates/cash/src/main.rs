@@ -9,6 +9,7 @@
 //! contained. See `cash_win32::session`.
 
 mod agent_bash;
+mod claude_code;
 mod doctor;
 mod explorer_menu;
 mod init_rc;
@@ -74,7 +75,7 @@ fn main() {
     }
 
     // `cash --link-tools` and `--unlink-tools` (D65), `--agent-bash` for Claude Code,
-    // `--terminal-profile` (D38),
+    // `--claude-code` and `--remove-claude-code` for its settings, `--terminal-profile` (D38),
     // `--explorer-menu` (D85), `--associate-sh` (D87), `--init-rc` (D69), the installer's
     // `--install-finish`, `--install-remove` and `--update` (D75) and
     // `--add-to-path`/`--remove-from-path` for cash's own directory, like `cash doctor`, act
@@ -82,6 +83,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if let Some(status) = link_tools::command(&args)
         .or_else(|| agent_bash::command(&args))
+        .or_else(|| claude_code::command(&args))
         .or_else(|| terminal_profile::command(&args))
         .or_else(|| explorer_menu::command(&args))
         .or_else(|| sh_association::command(&args))

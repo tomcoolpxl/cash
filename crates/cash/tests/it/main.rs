@@ -60,6 +60,8 @@ mod call_operator;
 mod cd_errors;
 // `chown` and `chgrp`: nothing changed, said once, status 0; GNU's errors kept.
 mod chown_builtin;
+// `cash --claude-code` and `--remove-claude-code`: cash's agent link in Claude Code's settings.
+mod claude_code;
 // `pbcopy`, `pbpaste`, `uuidgen` and `xdg-open`: the clipboard round trip, util-linux's
 // golden output, and `start` under the name scripts try first.
 mod clipboard_and_small_tools;
