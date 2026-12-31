@@ -17,7 +17,8 @@
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 
 use crate::path;
 
@@ -224,16 +225,34 @@ pub fn with_first_on_path(value: &str, directory: &Path) -> String {
     format!("{entry}:{value}")
 }
 
+/// The directories on this process's own `PATH`, as [`split_path`] reads it.
+#[must_use]
+pub fn process_path() -> Vec<PathBuf> {
+    std::env::var_os("PATH").map_or_default(|value| path_directories(&value))
+}
+
+/// The directories on `value`, a `PATH` in either form.
+#[must_use]
+pub fn path_directories(value: &OsStr) -> Vec<PathBuf> {
+    split_path(&value.to_string_lossy())
+        .map(path::accept_path)
+        .collect()
+}
+
 /// Split a `PATH` value into entries, accepting either separator.
 ///
 /// Splitting a Unix-form value on `:` is not naive: an entry may still be spelled
 /// `C:/tools`, because a script is free to write `PATH=C:/tools:$PATH`. A single
 /// alphabetic segment followed by one starting with a slash is a drive letter, not a
 /// separator, so the two are rejoined.
+///
+/// An entry comes without the double quotes around it: Windows' settings hold entries
+/// such as `"C:\Program Files\x"`, which cmd searches as if they had none, and some
+/// installer left one with a quote at its end only. No Windows name holds a quote, and one
+/// passed on to a child process makes cmd, Go and Rust programs take every entry after it
+/// as part of the quoted one.
 pub fn split_path(value: &str) -> impl Iterator<Item = &str> {
-    split_path_entries(value)
-        .into_iter()
-        .filter(|entry| !entry.is_empty())
+    split_path_entries(value).filter(|entry| !entry.is_empty())
 }
 
 /// Split a shell search path while preserving empty entries.
@@ -242,10 +261,21 @@ pub fn split_path(value: &str) -> impl Iterator<Item = &str> {
 /// that exact point. The ordinary Windows PATH bridge intentionally drops them, so
 /// source-like operations use this stricter variant.
 pub fn split_path_preserving_empty(value: &str) -> impl Iterator<Item = &str> {
-    split_path_entries(value).into_iter()
+    split_path_entries(value)
 }
 
-fn split_path_entries(value: &str) -> Vec<&str> {
+/// The entries of [`split_path`], the empty ones too; one that is only quotes is left out,
+/// as it does not name the current directory the way an empty one does.
+fn split_path_entries(value: &str) -> impl Iterator<Item = &str> {
+    split_at_separators(value)
+        .into_iter()
+        .filter_map(|entry| match entry.trim_matches('"') {
+            "" if !entry.is_empty() => None,
+            unquoted => Some(unquoted),
+        })
+}
+
+fn split_at_separators(value: &str) -> Vec<&str> {
     if value.contains(';') {
         // Semicolons are unambiguous: this is the Windows form.
         value.split(';').collect()
@@ -267,8 +297,9 @@ fn split_path_entries(value: &str) -> Vec<&str> {
         while index < raw.len() {
             let segment = raw[index];
             let next = raw.get(index + 1).copied();
-            let is_drive_letter = segment.len() == 1
-                && segment.as_bytes()[0].is_ascii_alphabetic()
+            let letter = segment.trim_start_matches('"');
+            let is_drive_letter = letter.len() == 1
+                && letter.as_bytes()[0].is_ascii_alphabetic()
                 && next.is_some_and(|n| n.starts_with('/') || n.starts_with('\\'));
 
             if let Some(next) = next.filter(|_| is_drive_letter) {

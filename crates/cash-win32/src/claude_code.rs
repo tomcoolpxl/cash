@@ -44,12 +44,10 @@ pub fn detected() -> bool {
     if settings_directory().is_some_and(|dir| dir.is_dir()) {
         return true;
     }
-    let on_path = std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path).any(|dir| {
-            ["claude.exe", "claude.cmd", "claude"]
-                .iter()
-                .any(|name| dir.join(name).is_file())
-        })
+    let on_path = crate::env::process_path().iter().any(|dir| {
+        ["claude.exe", "claude.cmd", "claude"]
+            .iter()
+            .any(|name| dir.join(name).is_file())
     });
     on_path
         || std::env::var_os("USERPROFILE")

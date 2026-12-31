@@ -406,10 +406,9 @@ fn windows_names(names: &[&String]) -> Vec<String> {
 
 /// Whether `dir` is on the process's PATH.
 fn on_path(dir: &Path) -> bool {
-    std::env::var_os("PATH").is_some_and(|path| {
-        std::env::split_paths(&path)
-            .any(|entry| std::fs::canonicalize(&entry).is_ok_and(|entry| entry == dir))
-    })
+    cash_win32::env::process_path()
+        .iter()
+        .any(|entry| std::fs::canonicalize(entry).is_ok_and(|entry| entry == dir))
 }
 
 fn report(dir: &Path, outcome: &Outcome, added: Option<Added>) {

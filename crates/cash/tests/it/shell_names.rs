@@ -13,7 +13,7 @@
               scripts' `${…}` are the shell's, not format arguments"
 )]
 
-use crate::common::{Scratch, run, run_in};
+use crate::common::{Scratch, output_of, run, run_in};
 
 #[test]
 fn a_sh_shebang_is_posix_and_a_bash_one_is_not() {
@@ -53,6 +53,36 @@ fn a_name_with_a_drive_is_not_looked_for_on_path() {
     );
     assert_eq!(out.stdout, "status 127\nnone", "{}", out.stderr);
     assert!(out.stderr.contains("command not found"), "{}", out.stderr);
+}
+
+/// A Windows `PATH` entry in quotes, which cmd and Git Bash search, was no directory to
+/// cash; and an entry with a stray quote, as an installer left one, went on to the programs
+/// cash started, where `env` and cmd took every entry after it as part of the quoted one.
+#[test]
+fn a_quote_in_a_windows_path_entry_hides_no_command() {
+    let scratch = Scratch::new("quoted-path");
+    let tools = scratch.join("tool dir");
+    std::fs::create_dir(&tools).unwrap();
+    std::fs::write(tools.join("quoted-tool.bat"), "@echo ran %1\r\n").unwrap();
+    let (tools, system32) = (tools.display(), crate::common::system32());
+    for path in [
+        format!("\"{tools}\";{system32}"),
+        format!("{system32}\\none\";{tools};{system32}"),
+    ] {
+        let mut command = crate::common::cash_command();
+        command.env("PATH", &path).args([
+            "-c",
+            "quoted-tool shell; env quoted-tool env; cmd /c 'quoted-tool cmd'",
+        ]);
+        let out = output_of(&mut command);
+        assert_eq!(
+            // cmd ends the lines of `echo` with a carriage return too.
+            out.stdout.replace('\r', ""),
+            "ran shell\nran env\nran cmd",
+            "{path}: {}",
+            out.stderr
+        );
+    }
 }
 
 #[test]

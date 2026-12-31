@@ -204,6 +204,28 @@ fn path_splitting_keeps_entries_containing_spaces() {
     );
 }
 
+/// Quoted entries, as cmd reads them, and one with a quote at its end only, as an
+/// installer left it: a child given the quote took every entry after it as one.
+#[test]
+fn path_splitting_takes_the_quotes_off() {
+    use cash_win32::env::split_path_preserving_empty;
+
+    let value = r#"C:\x";"C:\Program Files\Git\bin";D:\tools;"""#;
+    let entries = vec![r"C:\x", r"C:\Program Files\Git\bin", r"D:\tools"];
+    assert_eq!(split_path(value).collect::<Vec<_>>(), entries);
+    // Only quotes: not an empty entry, which is the current directory.
+    assert_eq!(
+        split_path_preserving_empty(value).collect::<Vec<_>>(),
+        entries
+    );
+    assert_eq!(path_to_windows(value), entries.join(";"));
+    // One entry has no semicolon, and its colon is the drive's.
+    assert_eq!(
+        split_path(r#""C:\only""#).collect::<Vec<_>>(),
+        vec![r"C:\only"]
+    );
+}
+
 #[test]
 fn a_unix_path_with_consecutive_drive_entries_splits_correctly() {
     // Two drive-spelled entries back to back is where a naive `:` split fails.

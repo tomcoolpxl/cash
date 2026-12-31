@@ -348,8 +348,7 @@ fn scoop_installed() -> Option<PathBuf> {
             return Some(shim);
         }
     }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path).find_map(|dir| {
+    cash_win32::env::process_path().iter().find_map(|dir| {
         ["scoop.cmd", "scoop.ps1"]
             .into_iter()
             .map(|name| dir.join(name))
