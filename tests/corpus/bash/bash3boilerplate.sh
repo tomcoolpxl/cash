@@ -33,6 +33,12 @@ cat data.ini
 bash $b/src/ini_val.sh data.ini software.name
 echo "== templater"
 printf '%s\n' 'name = ${NAME}' 'port = ${PORT}' 'kept = ${MISSING}' > in.cfg
+# Without a perl on PATH (Git Bash has its own) templater puts every exported variable in a
+# sed script as it is, where a Windows path is no text: `\7-Zip` names a group, and a last
+# backslash takes the closing `#` with it.
+for var in $(compgen -e); do
+  [[ ${!var} == *\\* ]] && export "$var=${!var//\\//}"
+done
 NAME=kevin PORT=8080 bash $b/src/templater.sh in.cfg out.cfg 2>&1; echo "status: $?"
 NAME=kevin PORT=8080 ALLOW_REMAINDERS=1 bash $b/src/templater.sh in.cfg out.cfg 2>&1; echo "status: $?"
 cat out.cfg
