@@ -225,7 +225,7 @@ pub fn maybe_dispatch() -> Option<i32> {
     let mut argv: Vec<OsString> = Vec::with_capacity(1 + args.len());
     argv.push(name.clone());
     if takes_file_operands(name_str) {
-        argv.extend(args.iter().map(file_operand));
+        argv.extend(args.iter().map(|arg| file_operand(name_str, arg)));
     } else {
         argv.extend(args.iter().cloned());
     }
@@ -590,11 +590,50 @@ fn takes_file_operands(name: &str) -> bool {
     )
 }
 
-/// `arg` as a file tool is handed it: [`takes_file_operands`].
-fn file_operand(arg: &OsString) -> OsString {
-    arg.to_str()
-        .and_then(cash_win32::path::windows_argument)
-        .map_or_else(|| arg.clone(), OsString::from)
+/// File tools that a drive itself is an operand of: a bare `/c` or `/c/` is `C:/` to them,
+/// where Windows would read a `c` at the root of the current drive, which `mkdir` made and
+/// `cp` wrote a file to.
+///
+/// Not here, deliberately: `rm`, `rmdir` and `unlink`, which have no business with a whole
+/// drive; `ls` and `dir`, which read `/c` themselves; and the tools that read text, whose
+/// `/c` is a delimiter (`paste -d /c`), a pattern (`csplit`) or a word (`shuf -e`).
+fn takes_drives(name: &str) -> bool {
+    matches!(
+        name,
+        "cp" | "df"
+            | "du"
+            | "ln"
+            | "mkdir"
+            | "mktemp"
+            | "mv"
+            | "readlink"
+            | "realpath"
+            | "sync"
+            | "touch"
+    )
+}
+
+/// `arg` as the file tool `name` is handed it: [`takes_file_operands`], [`takes_drives`].
+fn file_operand(name: &str, arg: &OsString) -> OsString {
+    let Some(text) = arg.to_str() else {
+        return arg.clone();
+    };
+    if takes_drives(name) {
+        // A whole word, or the value of a long option: `--target-directory=/c`.
+        let (option, word) = match text.split_once('=') {
+            Some((option, value)) if option.starts_with("--") => (Some(option), value),
+            _ => (None, text),
+        };
+        if let [b'/', letter] | [b'/', letter, b'/'] = word.as_bytes()
+            && letter.is_ascii_alphabetic()
+        {
+            let drive = cash_win32::path::render(&cash_win32::path::accept_path(word));
+            return option
+                .map_or_else(|| drive.clone(), |option| format!("{option}={drive}"))
+                .into();
+        }
+    }
+    cash_win32::path::windows_argument(text).map_or_else(|| arg.clone(), OsString::from)
 }
 
 /// Whether the invocation is asking for help or a version rather than doing work.
@@ -872,5 +911,38 @@ pub fn register_shims<SE: ShellExtensions>(shell: &mut cash_core::Shell<SE>) {
     };
     for name in registry.keys() {
         shell.register_builtin_if_unset(name.clone(), shim_registration::<SE>(name));
+    }
+}
+
+#[cfg(test)]
+mod drive_operands {
+    use super::*;
+
+    #[test]
+    fn a_bare_drive_is_its_root_to_the_tools_that_take_directories() {
+        let given = |name: &str, arg: &str| file_operand(name, &OsString::from(arg));
+        for name in ["cp", "mkdir", "df", "realpath"] {
+            assert_eq!(given(name, "/c"), "C:/", "{name}");
+            assert_eq!(given(name, "/e/"), "E:/", "{name}");
+            assert_eq!(given(name, "/c/x"), "C:/x", "{name}");
+        }
+        assert_eq!(
+            given("cp", "--target-directory=/d"),
+            "--target-directory=D:/"
+        );
+        // A name, not a drive; and MSYS's escape for a literal `/c`.
+        for (arg, same) in [
+            ("c", "c"),
+            ("/cd", "/cd"),
+            ("/", "/"),
+            ("a=/c", "a=/c"),
+            ("//c", "/c"),
+        ] {
+            assert_eq!(given("cp", arg), same, "{arg}");
+        }
+        // No whole drive to what removes, and no path in what is text.
+        for name in ["rm", "rmdir", "unlink", "paste", "csplit", "shuf"] {
+            assert_eq!(given(name, "/c"), "/c", "{name}");
+        }
     }
 }

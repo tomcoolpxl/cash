@@ -135,3 +135,29 @@ fn od_says_an_error_after_the_full_rows_before_it() {
          limit\n   a   b   c   d\n   e   f   g   h";
     assert_eq!(out.stdout.trim_end(), expected, "{}", out.stderr);
 }
+
+/// A bare `/c` was handed to the tools as written, which Windows reads as a `c` at the
+/// root of the current drive: `df /c` found nothing, `mkdir /c` made it.
+#[test]
+fn a_bare_drive_is_that_drive() {
+    let scratch = Scratch::new("bare-drive");
+    let path = scratch.path().to_string_lossy().into_owned();
+    let drive = path.split(':').next().unwrap_or_default().to_lowercase();
+    let out = run_in(
+        scratch.path(),
+        &format!(
+            "for d in /{drive} /{drive}/; do realpath $d; readlink -f $d; \
+             df $d | tail -1 | cut -c1-3; done; touch -c -r /{drive} nosuch; echo $?"
+        ),
+    );
+    let root = format!("{}:/", drive.to_uppercase());
+    assert_eq!(
+        out.stdout.trim_end(),
+        format!(
+            "{}0",
+            format!("{root}\n{root}\n{}\n", root.replace('/', "\\")).repeat(2)
+        ),
+        "{}",
+        out.stderr
+    );
+}

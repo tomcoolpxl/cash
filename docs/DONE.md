@@ -1477,6 +1477,14 @@ Picked by the user on 2026-12-31, from the overview of what was open.
 - **ls sorts the directories named** (2026-12-31, met testing tar): `ls b a` listed
   them in the order given, where GNU ls sorts them, by name or as `-t`, `-S` and the
   others say. Fixed.
+- **A bare `/c` was no drive to the file tools** (2026-12-31, met checking the free space
+  before the release): the dispatcher hands `/c/x` over as `C:/x` but left `/c` and `/c/`
+  as written, which Windows reads as a `c` at the root of the current drive. `df /c` and
+  `touch -r /c` said "No such file or directory", `realpath /c` gave `C:/c`, `mkdir /c`
+  made that directory, and `cp FILE /c` would have written a file of that name. They are
+  the drive's root now to cp, df, du, ln, mkdir, mktemp, mv, readlink, realpath, sync and
+  touch. `rm`, `rmdir` and `unlink` are left out on purpose, as a whole drive is nothing to
+  remove by a short name.
 
 ## Found along the way, done
 
