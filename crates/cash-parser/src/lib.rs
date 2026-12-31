@@ -10,6 +10,7 @@ pub mod readline_binding;
 pub mod test_command;
 pub mod word;
 
+mod command_scan;
 mod error;
 mod parser;
 mod source;

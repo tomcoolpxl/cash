@@ -758,37 +758,6 @@ fn is_assignment_word_tilde_position(word: &str, pos: usize) -> bool {
     before == at || (before > at && bytes.get(before) == Some(&b':'))
 }
 
-/// Where the body of a here-document that starts at `start` ends: past its end line, a line
-/// that is the delimiter, after tabs when `strip_tabs` (`<<-`). `None` when there is none.
-fn here_document_body_end(
-    input: &str,
-    start: usize,
-    delimiter: &str,
-    strip_tabs: bool,
-) -> Option<usize> {
-    let mut pos = start;
-    loop {
-        let rest = input.get(pos..)?;
-        let (line, next) = match rest.split_once('\n') {
-            Some((line, _)) => (line, pos + line.len() + 1),
-            None => (rest, input.len()),
-        };
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        let line = if strip_tabs {
-            line.trim_start_matches('\t')
-        } else {
-            line
-        };
-        if line == delimiter {
-            return Some(next);
-        }
-        if next >= input.len() {
-            return None;
-        }
-        pos = next;
-    }
-}
-
 /// Characters a Windows file name can start with that a backslash before them in bash
 /// only removes, never gives meaning: letters, digits and `. _ - $ @ + % , = ^ ~ # [ ] { }`.
 /// (`{` and `}` so that a `{GUID}` directory stays one literal name.)
@@ -1162,7 +1131,7 @@ peg::parser! {
         pub(crate) rule unexpanded_word() -> Vec<WordPieceWithSource> = traced(<word(<![_]>)>)
 
         rule word<T>(stop_condition: rule<T>) -> Vec<WordPieceWithSource> =
-            tilde:tilde_expr_prefix_with_source()? pieces:word_piece_with_source(<stop_condition()>, false /*in_command*/)* {
+            tilde:tilde_expr_prefix_with_source()? pieces:word_piece_with_source(<stop_condition()>)* {
                 let mut all_pieces = Vec::new();
                 if let Some(tilde) = tilde {
                     all_pieces.push(tilde);
@@ -1186,7 +1155,7 @@ peg::parser! {
 
         // Parses text that is not considered to contain a brace expression.
         rule non_brace_expr_text<T>(stop_condition: rule<T>) -> () =
-            !"{" word_piece(<['{'] {} / stop_condition() {}>, false) {} /
+            !"{" word_piece(<['{'] {} / stop_condition() {}>) {} /
             !brace_expr() !stop_condition() "{" {}
 
         // Parses a complete brace expression, with no prefix or suffix.
@@ -1270,41 +1239,51 @@ peg::parser! {
             // into us, because if we see an opening parenthesis then we *must* find its closing
             // partner.
             "(" arithmetic_word_plus_right_paren() {} /
-            // This branch handles the case where we have an array element name with square brackets,
-            // which may (legitimately) contain the stop condition.
-            array_element_name() {} /
+            // A subscript, which may (legitimately) contain the stop condition: in
+            // `$[ a[b[1]] ]` the first `]` ended it all.
+            subscript() {} /
+            // A `[` without its `]` is the arithmetic's to refuse.
+            "[" {} /
             // A `?` with the true branch of its `?:`, and that branch's `:`, which is not the
             // stop condition: in `${P:1 ? 4 : 2:1}` the offset ran to the first `:`.
             "?" ternary_true_branch() ":" {} /
             // A `?` without its `:` is the arithmetic's to refuse.
             "?" {} /
             // This branch matches any standard piece of a word, stopping as soon as we reach
-            // either the overall stop condition *OR* an opening parenthesis or a `?`. We add
-            // these latter conditions to ensure that *we* handle matching parentheses and `?:`.
-            !"(" !"?" word_piece(<param_rule_or_open_paren(<stop_condition()>)>, false /*in_command*/) {}
+            // either the overall stop condition *OR* an opening parenthesis or bracket or a
+            // `?`. We add these latter conditions to ensure that *we* handle matching ones.
+            !"(" !"[" !"?" word_piece(<stop_or_opening(<stop_condition()>)>) {}
 
         // The true branch of a `?:`, up to its `:`. A rule of its own, not generic, so that a
         // `?:` nested in it does not make another instance of the arithmetic word's rules.
+        // Remembered, as each of a row of `?`s is tried with a `:` and without.
+        #[cache]
         rule ternary_true_branch() =
             arithmetic_word(<[':']>)
 
+        // A subscript, brackets and all; remembered for the same reason.
+        #[cache]
+        rule subscript() =
+            "[" arithmetic_word(<"]">) "]"
+
         // This is a helper rule that matches either the provided stop condition, an opening
-        // parenthesis or a `?`.
-        rule param_rule_or_open_paren<T>(stop_condition: rule<T>) -> () =
+        // parenthesis or bracket or a `?`.
+        rule stop_or_opening<T>(stop_condition: rule<T>) -> () =
             stop_condition() {} /
             "(" {} /
+            "[" {} /
             "?" {}
 
         // This rule matches an arithmetic word followed by a right parenthesis. It must consume the right parenthesis.
         rule arithmetic_word_plus_right_paren() =
             arithmetic_word(<[')']>) ")"
 
-        rule word_piece_with_source<T>(stop_condition: rule<T>, in_command: bool) -> WordPieceWithSource =
-            start_index:position!() piece:word_piece(<stop_condition()>, in_command) end_index:position!() {
+        rule word_piece_with_source<T>(stop_condition: rule<T>) -> WordPieceWithSource =
+            start_index:position!() piece:word_piece(<stop_condition()>) end_index:position!() {
                 WordPieceWithSource { piece, start_index, end_index }
             }
 
-        rule word_piece<T>(stop_condition: rule<T>, in_command: bool) -> WordPiece =
+        rule word_piece<T>(stop_condition: rule<T>) -> WordPiece =
             // Rules that match quoted text.
             s:double_quoted_sequence() { WordPiece::DoubleQuotedSequence(s) } /
             s:single_quoted_literal_text() { WordPiece::SingleQuotedText(s.to_owned()) } /
@@ -1316,19 +1295,19 @@ peg::parser! {
             normal_escape_sequence() /
             // Allow tilde expression to be matched as a word piece (for tilde-after-colon expansion)
             enabled_tilde_expr_after_colon() /
-            // A process substitution inside a word; inside a command it is that command's text.
-            !is_true(in_command) p:process_substitution() { p } /
+            // A process substitution inside a word.
+            process_substitution() /
             // Finally, match unquoted literal text.
-            unquoted_literal_text(<stop_condition()>, in_command)
+            unquoted_literal_text(<stop_condition()>)
 
         rule process_substitution() -> WordPiece =
-            "<(" c:command() ")" {
+            "<(" c:commands_to(')') ")" {
                 WordPiece::ProcessSubstitution {
                     kind: ast::ProcessSubstitutionKind::Read,
                     command: c.to_owned(),
                 }
             } /
-            ">(" c:command() ")" {
+            ">(" c:commands_to(')') ")" {
                 WordPiece::ProcessSubstitution {
                     kind: ast::ProcessSubstitutionKind::Write,
                     command: c.to_owned(),
@@ -1373,77 +1352,15 @@ peg::parser! {
         rule ansi_c_quoted_text() -> &'input str =
             r"$'" inner:$((r"\\" / r"\'" / [^'\''])*) r"'" { inner }
 
-        rule unquoted_literal_text<T>(stop_condition: rule<T>, in_command: bool) -> WordPiece =
-            s:$(unquoted_literal_text_piece(<stop_condition()>, in_command)+) { WordPiece::Text(s.to_owned()) }
+        rule unquoted_literal_text<T>(stop_condition: rule<T>) -> WordPiece =
+            s:$(unquoted_literal_text_piece(<stop_condition()>)+) { WordPiece::Text(s.to_owned()) }
 
-        // TODO(parser): Find a way to remove the special-case logic for extglob + subshell commands
-        rule unquoted_literal_text_piece<T>(stop_condition: rule<T>, in_command: bool) =
-            is_true(in_command) extglob_pattern() /
-            is_true(in_command) case_command() /
-            is_true(in_command) subshell_command() /
-            is_true(in_command) "<<<" /
-            !stop_condition() !normal_escape_sequence() !enabled_tilde_expr_after_colon() !process_substitution_start(in_command) !here_document_start(in_command) [^'\'' | '\"' | '$' | '`'] {}
+        rule unquoted_literal_text_piece<T>(stop_condition: rule<T>) =
+            !stop_condition() !normal_escape_sequence() !enabled_tilde_expr_after_colon() !process_substitution_start() [^'\'' | '\"' | '$' | '`'] {}
 
-        // Where a here-document begins inside a command's text, which ends the text so that
-        // the here-document is read whole (PI-02).
-        rule here_document_start(in_command: bool) =
-            is_true(in_command) here_document_in_command() {}
-
-        // Where a process substitution inside a word begins, which ends literal text; inside a
-        // command's text it is that command's.
-        rule process_substitution_start(in_command: bool) =
-            !is_true(in_command) ['<' | '>'] "(" {}
-
-        // cash (D2): a `case` construct inside `$( ... )` must be consumed whole.
-        //
-        // Case patterns carry a closing parenthesis with no opener — `a*)` — so without
-        // this the scanner treats that `)` as the end of the command substitution and
-        // `$(case abc in a*) echo m;; esac)` fails to parse. Real bash accepts it, and
-        // the parenthesised spelling `(a*)` already worked here only because it happens
-        // to balance.
-        //
-        // This scans rather than parses: the goal is only to find where the construct
-        // ends, so that the enclosing substitution's real closing paren is the one that
-        // terminates it.
-        rule case_command() =
-            case_keyword() case_inner_piece()* esac_keyword()
-
-        rule case_inner_piece() =
-            case_command() /                        // nested case ... esac
-            single_quoted_literal_text() {} /       // quotes may contain `esac` harmlessly
-            double_quoted_sequence() {} /
-            subshell_command() /
-            !esac_keyword() [_] {}
-
-        rule case_keyword() = prev_is_word_break() "case" &word_break()
-        // An `esac` after a `|` is a pattern (`case x in in|esac)`), not the case's end: it
-        // ended the scan there.
-        rule esac_keyword() = prev_is_word_break() !prev_is_pattern_bar() "esac" &word_break()
-
-        rule prev_is_pattern_bar() = #{|input, pos| {
-            let before = input.get(..pos).unwrap_or_default().trim_end_matches([' ', '\t']);
-            if before.ends_with('|') && !before.ends_with("||") {
-                peg::RuleResult::Matched(pos, ())
-            } else {
-                peg::RuleResult::Failed
-            }
-        }}
-
-        // `esac` only ends a case construct when it stands alone as a word; a variable
-        // called `xesac` must not terminate anything.
-        rule word_break() = [' ' | '\t' | '\n' | ';' | ')' | '&' | '|'] {} / ![_]
-
-        rule prev_is_word_break() = #{|input, pos| {
-            if pos == 0 {
-                return peg::RuleResult::Matched(pos, ());
-            }
-            match input.as_bytes()[pos - 1] {
-                b' ' | b'\t' | b'\n' | b';' | b'(' | b')' | b'&' | b'|' => {
-                    peg::RuleResult::Matched(pos, ())
-                }
-                _ => peg::RuleResult::Failed,
-            }
-        }}
+        // Where a process substitution inside a word begins, which ends literal text.
+        rule process_substitution_start() =
+            ['<' | '>'] "(" {}
 
         rule enabled_tilde_expr_after_colon() -> WordPiece =
             tilde_exprs_after_colon_enabled() last_char_is_colon() piece:tilde_expression_piece() { piece } /
@@ -1472,15 +1389,6 @@ peg::parser! {
         }}
 
         rule is_true(value: bool) = &[_] {? if value { Ok(()) } else { Err("not true") } }
-
-        rule extglob_pattern() =
-            ("@" / "!" / "?" / "+" / "*") "(" extglob_body_piece()* ")" {}
-
-        rule extglob_body_piece() =
-            word_piece(<[')']>, true /*in_command*/) {}
-
-        rule subshell_command() =
-            "(" command() ")" {}
 
         rule double_quoted_text() -> WordPiece =
             s:double_quote_body_text() { WordPiece::Text(s.to_owned()) }
@@ -1835,111 +1743,32 @@ peg::parser! {
 
         // A `$(...)` at the start of the text, and where it ends.
         pub(crate) rule command_substitution_at() -> (&'input str, usize) =
-            "$(" !"(" c:command() ")" end:position!() [_]* { (c, end) }
+            "$(" !"(" c:commands_to(')') ")" end:position!() [_]* { (c, end) }
 
         pub(crate) rule command_substitution() -> WordPiece =
-            "$(" c:command() ")" { WordPiece::CommandSubstitution(c.to_owned()) } /
+            "$(" c:commands_to(')') ")" { WordPiece::CommandSubstitution(c.to_owned()) } /
             "`" c:backquoted_command(false) "`" { WordPiece::BackquotedCommandSubstitution(c) }
+
+        // The commands up to the `closing` that ends them, found by the tokenizer's own scan,
+        // so that a word ends for both at the same place.
+        rule commands_to(closing: char) -> &'input str = #{|input, pos| {
+            let text = input.get(pos..).unwrap_or_default();
+            crate::tokenizer::commands_end(text, closing, &parser_options.tokenizer_options())
+                .and_then(|end| Some((text.get(..end)?, pos + end)))
+                .map_or(peg::RuleResult::Failed, |(commands, end)| {
+                    peg::RuleResult::Matched(end, commands)
+                })
+        }}
 
         rule double_quoted_backquoted_substitution() -> WordPiece =
             "`" c:backquoted_command(true) "`" { WordPiece::BackquotedCommandSubstitution(c) }
 
         rule current_shell_command_substitution() -> WordPiece =
-            "${|" c:$(current_shell_command_piece()*) current_shell_end() {
+            "${|" c:commands_to('}') "}" {
                 WordPiece::CurrentShellCommandSubstitution { command: c.to_owned(), reply: true }
             } /
-            "${" [' ' | '\t' | '\n'] c:$(current_shell_command_piece()*) current_shell_end() {
+            "${" [' ' | '\t' | '\n'] c:commands_to('}') "}" {
                 WordPiece::CurrentShellCommandSubstitution { command: c.to_owned(), reply: false }
-            }
-
-        // A brace group inside (a function's body) is read whole, its `}` its own, as Bash
-        // reads `${ g() { echo in; }; g; }`; the first `; }` ended the substitution.
-        rule current_shell_command_piece() =
-            current_shell_group() /
-            word_piece(<current_shell_stop()>, true) {}
-
-        rule current_shell_group() =
-            prev_is_word_break() "{" [' ' | '\t' | '\n'] current_shell_command_piece()* current_shell_end()
-
-        rule current_shell_stop() -> () =
-            current_shell_end() /
-            prev_is_word_break() "{" [' ' | '\t' | '\n'] { () }
-
-        // The `}` that ends `${ cmd; }` comes where a command ends: after `;`, a newline or
-        // `&`, or right after a `)`, as in Bash (`${ echo a<newline>}`, `${ (echo b)}`). Only
-        // `; }` was taken.
-        rule current_shell_end() -> () =
-            [';' | '\n' | '&'] [' ' | '\t' | '\n']* "}" { () } /
-            prev_is_close_paren() [' ' | '\t']* "}" { () }
-
-        rule prev_is_close_paren() = #{|input, pos| {
-            if pos > 0 && input.as_bytes().get(pos - 1) == Some(&b')') {
-                peg::RuleResult::Matched(pos, ())
-            } else {
-                peg::RuleResult::Failed
-            }
-        }}
-
-        pub(crate) rule command() -> &'input str =
-            $(command_piece()*)
-
-        pub(crate) rule command_piece() -> () =
-            here_document_in_command() {} /
-            word_piece(<[')']>, true /*in_command*/) {} /
-            ([' ' | '\t'])+ {} /
-            ['\'' | '`'] {}
-
-        // A here-document inside a command substitution, read to its end, so that a `)` in
-        // its body does not end the substitution: `$(cat <<EOF` with `a ) b` in the body
-        // ended at that `)` (PI-02). The rest of the line it starts on is the command's,
-        // and the bodies of the others that start on it follow in order. One whose end is
-        // not found is left to the rules after it.
-        rule here_document_in_command() =
-            tags:here_document_tags() here_document_bodies(&tags) {}
-
-        // The delimiter of each here-document that starts on this line, and whether its
-        // operator is `<<-`, which lets tabs come before the end.
-        rule here_document_tags() -> Vec<(String, bool)> =
-            first:here_document_operator() rest:here_document_line_part()* "\n" {
-                let mut tags = vec![first];
-                tags.extend(rest.into_iter().flatten());
-                tags
-            }
-
-        rule here_document_operator() -> (String, bool) =
-            "<<" !"<" dash:"-"? [' ' | '\t']* delimiter:here_document_delimiter() {
-                (delimiter, dash.is_some())
-            }
-
-        rule here_document_line_part() -> Option<(String, bool)> =
-            "<<<" { None } /
-            tag:here_document_operator() { Some(tag) } /
-            "'" [^'\'']* "'" { None } /
-            "\"" ("\\" [_] / [^'"' | '\\'])* "\"" { None } /
-            "\\" [^'\n'] { None } /
-            [^'\n'] { None }
-
-        rule here_document_bodies(tags: &[(String, bool)]) = #{|input, pos| {
-            let mut pos = pos;
-            for (delimiter, strip_tabs) in tags {
-                match here_document_body_end(input, pos, delimiter, *strip_tabs) {
-                    Some(end) => pos = end,
-                    None => return peg::RuleResult::Failed,
-                }
-            }
-            peg::RuleResult::Matched(pos, ())
-        }}
-
-        // The word that ends a here-document, its quotes removed: `'EOF'`, `"EOF"`, `\EOF`.
-        rule here_document_delimiter() -> String =
-            parts:here_document_delimiter_part()+ { parts.concat() }
-
-        rule here_document_delimiter_part() -> String =
-            "'" s:$([^'\'']*) "'" { s.to_owned() } /
-            "\"" s:$([^'"']*) "\"" { s.to_owned() } /
-            "\\" c:$([_]) { c.to_owned() } /
-            s:$([^' ' | '\t' | '\r' | '\n' | ';' | '&' | '|' | '<' | '>' | '(' | ')' | '\'' | '"' | '\\']+) {
-                s.to_owned()
             }
 
         // The command of a backquoted substitution. A backslash before `$`, a backquote or
@@ -2010,7 +1839,7 @@ peg::parser! {
 
         // `[k]+=v` appends to element `k`, as in Bash; it was a word, a value of its own.
         pub(crate) rule literal_array_element() -> (Option<(String, bool)>, String) =
-            "[" inner:$((!"]" [_])*) "]" append:"+"? "=" value:$([_]*) {
+            "[" inner:array_index() "]" append:"+"? "=" value:$([_]*) {
                 (Some((inner.to_owned(), append.is_some())), value.to_owned())
             } /
             value:$([_]+) {
@@ -2152,9 +1981,6 @@ mod tests {
 
     #[test]
     fn parse_command_substitution() -> Result<()> {
-        super::expansion_parser::command_piece("echo", &ParserOptions::default())?;
-        super::expansion_parser::command_piece("hi", &ParserOptions::default())?;
-        super::expansion_parser::command("echo hi", &ParserOptions::default())?;
         super::expansion_parser::command_substitution("$(echo hi)", &ParserOptions::default())?;
 
         assert_ron_snapshot!(test_parse("$(echo hi)")?);
@@ -2164,9 +1990,6 @@ mod tests {
 
     #[test]
     fn parse_command_substitution_with_embedded_quotes() -> Result<()> {
-        super::expansion_parser::command_piece("echo", &ParserOptions::default())?;
-        super::expansion_parser::command_piece(r#""hi""#, &ParserOptions::default())?;
-        super::expansion_parser::command(r#"echo "hi""#, &ParserOptions::default())?;
         super::expansion_parser::command_substitution(
             r#"$(echo "hi")"#,
             &ParserOptions::default(),

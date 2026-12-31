@@ -2,6 +2,7 @@ use std::borrow::Cow;
 use std::sync::Arc;
 use utf8_chars::BufReadCharsExt;
 
+use crate::command_scan::CommandScan;
 use crate::{SourcePosition, SourceSpan};
 
 #[derive(Clone, Debug)]
@@ -251,6 +252,27 @@ struct HereTag {
     pending_tokens_after: Vec<TokenizeResult>,
 }
 
+/// A construct inside a word, by what ends it.
+#[derive(Clone, Debug)]
+enum Nested {
+    /// `${name...}`: the first `}` outside quotes.
+    Parameter,
+    /// `$[...]` or a subscript: the `]` that has no `[` before it, with how many are open.
+    Brackets(usize),
+    /// `$(...)`, `$((...))`, `<(...)` or `${ ...; }`: where the scan of the commands says.
+    Commands(CommandScan),
+}
+
+impl Nested {
+    const fn closing(&self) -> char {
+        match self {
+            Self::Parameter => '}',
+            Self::Brackets(_) => ']',
+            Self::Commands(scan) => scan.closing(),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct CrossTokenParseState {
     /// Cursor within the overall token stream; used for error reporting.
@@ -269,9 +291,8 @@ struct CrossTokenParseState {
     /// Whether the words since a `[[` have not yet reached its `]]`: there an extglob
     /// pattern is read whether extglob is on or not, as in Bash.
     in_double_brackets: bool,
-    /// How many `${...}` expansions are being read, inside one another: their words are
-    /// not held for after a here-document's body, even one begun inside them.
-    braced_expansions: u32,
+    /// The construct inside a word whose text is being read, the innermost.
+    nested: Option<Nested>,
     /// Whether a word read now may be an assignment, as Bash's `assignment_acceptable` has
     /// it: at a command's start, after a keyword that begins one, and after another
     /// assignment. There `name[` reads its subscript to its `]`, blanks and all:
@@ -428,6 +449,18 @@ impl TokenParseState {
                 reason,
                 token: None,
             }));
+        }
+
+        // The scan of the commands follows each token as it is read, those on the line of a
+        // here-document too, which are handed on only after its body.
+        if let Some(Nested::Commands(scan)) = &mut cross_token_state.nested
+            && !matches!(cross_token_state.here_state, HereState::InHereDocs)
+        {
+            if !self.token_is_operator {
+                scan.word(&self.token_so_far);
+            } else if scan.operator(&self.token_so_far) {
+                cross_token_state.arithmetic_expansion = false;
+            }
         }
 
         // TODO(tokenizer): Make sure the here-tag meets criteria (and isn't a newline).
@@ -652,68 +685,22 @@ pub fn uncached_tokenize_str(
     Ok(tokens)
 }
 
-/// cash (D2): where a `case` inside `$(...)` is, so that a pattern's unbalanced `)` does
-/// not end the construct.
+/// Where the commands of a `$(...)`, a `<(...)` or a `${ ...; }` end, by the byte their
+/// `)` or `}` is at in `text`, which begins after the opening; `None` when nothing ends them.
 ///
-/// `$(case a in a*) echo m;; esac)` is valid bash, but a plain paren count sees the `)` of
-/// `a*)` — which has no opener — and stops there, truncating the substitution to `case a
-/// in a*`. The rest then parses as stray tokens and the error surfaces at the `;;`, far
-/// from the real cause.
-///
-/// A case pattern's `)` appears in exactly two places: after `in`, and after a clause
-/// terminator (`;;`, `;&`, `;;&`). Tracking that is enough to tell a pattern's paren from a
-/// real one, and `(a*)` still balances normally because its opener is counted.
-#[derive(Default)]
-struct CaseScan {
-    /// How many cases deep the scan is.
-    depth: u32,
-    /// Whether the next words are a pattern list.
-    expecting_pattern: bool,
-    /// Whether the pattern list began with an `(`, which balances its `)`.
-    pattern_had_open_paren: bool,
-    /// Words until a case's `in`: 2 right after `case`, 1 after its subject. Only that `in`
-    /// starts the patterns, not a `for`'s inside the case.
-    awaiting_in: u8,
-    /// Whether a word of the pattern list was read: in it every word is a pattern but an
-    /// `esac` that begins it, which ends the case. `case x in in|esac) ...` was taken to
-    /// end at the `esac` of its pattern.
-    pattern_started: bool,
-}
-
-impl CaseScan {
-    /// Follows `token`. Its text carries any leading blank that preceded it, so " esac"
-    /// arrives rather than "esac": compared trimmed.
-    fn token(&mut self, token: &Token) {
-        match token {
-            Token::Word(word, _) => match word.trim() {
-                // A run of blanks can come as a word of its own: it is none.
-                "" => (),
-                _ if self.awaiting_in == 2 => self.awaiting_in = 1,
-                "in" if self.awaiting_in == 1 => {
-                    self.awaiting_in = 0;
-                    self.expecting_pattern = true;
-                    self.pattern_started = false;
-                }
-                "esac" if !self.expecting_pattern || !self.pattern_started => {
-                    self.depth = self.depth.saturating_sub(1);
-                    self.expecting_pattern = false;
-                }
-                _ if self.expecting_pattern => self.pattern_started = true,
-                "case" => {
-                    self.depth += 1;
-                    self.expecting_pattern = false;
-                    self.awaiting_in = 2;
-                }
-                _ => (),
-            },
-            Token::Operator(op, _) => {
-                if matches!(op.trim(), ";;" | ";&" | ";;&") {
-                    self.expecting_pattern = self.depth > 0;
-                    self.pattern_started = false;
-                }
-            }
-        }
-    }
+/// The word parser asks it of a word the tokenizer read, so that both find the same end.
+pub(crate) fn commands_end(text: &str, closing: char, options: &TokenizerOptions) -> Option<usize> {
+    let mut reader = text.as_bytes();
+    let mut tokenizer = Tokenizer::new(&mut reader, options);
+    let mut state = TokenParseState::new(&tokenizer.cross_state.cursor);
+    let commands = Nested::Commands(CommandScan::new(closing));
+    tokenizer
+        .consume_nested_construct(&mut state, commands, false)
+        .ok()?;
+    let read = tokenizer.cross_state.cursor.index;
+    text.char_indices()
+        .nth(read.checked_sub(1)?)
+        .map(|(at, _)| at)
 }
 
 impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
@@ -733,7 +720,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                 queued_tokens: vec![],
                 arithmetic_expansion: false,
                 in_double_brackets: false,
-                braced_expansions: 0,
+                nested: None,
                 assignment_position: true,
                 redirection_target: false,
                 bare_assignment: false,
@@ -855,7 +842,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
     }
 
     pub fn next_token(&mut self) -> Result<TokenizeResult, TokenizerError> {
-        let result = self.next_token_until(None, false /* include space? */)?;
+        let result = self.next_token_until()?;
         match &result.token {
             Some(Token::Word(word, _)) if word == "[[" => {
                 self.cross_state.in_double_brackets = true;
@@ -934,30 +921,43 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
         state.assignment_position && !state.redirection_target && is_name(word_so_far)
     }
 
-    /// Consumes a nested construct (e.g., `$((...))` or `$[...]`), handling nested delimiters
-    /// and here-documents.
+    /// Reads a construct whose opening was read, up to its end and with it.
     ///
     /// # Arguments
     ///
     /// * `state` - The current token parse state to append characters to.
-    /// * `terminating_char` - The character that terminates the construct (e.g., `)` or `]`).
-    /// * `nesting_open` - The character that increases nesting depth when encountered (e.g., `(` or
-    ///   `[`).
-    /// * `initial_nesting` - The initial nesting count (e.g., 2 for `$((`, 1 for `$[`).
+    /// * `nested` - What is inside, and so what ends it.
+    /// * `arithmetic` - Whether that is arithmetic, where `<<` is a shift. The outer one's
+    ///   state comes back at the end: it was cleared, and `$(( $((1)) << 2 ))` read `<< 2`
+    ///   as a here-document (PI-05).
     fn consume_nested_construct(
         &mut self,
         state: &mut TokenParseState,
-        terminating_char: char,
-        nesting_open: &str,
-        nesting_count: u32,
+        nested: Nested,
+        arithmetic: bool,
     ) -> Result<(), TokenizerError> {
         // A here-document inside is the construct's own, its body read at the first
         // newline inside, as Bash reads the construct as a program of its own: with one
-        // pending on the line, `cat <<A; echo "$(cat <<B ...)"` ran out of input.
-        let outer = self.set_aside_here_documents();
-        let result = self.consume_nested_text(state, terminating_char, nesting_open, nesting_count);
-        self.take_back_here_documents(outer);
-        result
+        // pending on the line, `cat <<A; echo "$(cat <<B ...)"` ran out of input, and
+        // `cat <<EOF >"${f}"` lost `f` and read `${}`.
+        let documents = self.set_aside_here_documents();
+        let closing = nested.closing();
+        // In `$(...)` the text is parsed again as a program, where any blank will do; bash's
+        // `declare -f` also prints a tab there as a space.
+        let keeps_blanks = closing == '}';
+        let outer = self.cross_state.nested.replace(nested);
+        let outer_arithmetic =
+            std::mem::replace(&mut self.cross_state.arithmetic_expansion, arithmetic);
+        let result = self.consume_nested_text(state, keeps_blanks);
+        self.cross_state.arithmetic_expansion = outer_arithmetic;
+        self.cross_state.nested = outer;
+        self.take_back_here_documents(documents);
+        match result {
+            Ok(true) => Ok(()),
+            Ok(false) if closing == '}' => Err(TokenizerError::UnterminatedVariable),
+            Ok(false) => Err(TokenizerError::UnterminatedExpansion),
+            Err(error) => Err(error),
+        }
     }
 
     /// Puts aside the here-documents pending on the line, for a construct inside it whose
@@ -972,11 +972,14 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
 
     /// Takes back what [`Self::set_aside_here_documents`] put aside. A here-document the
     /// construct left open (`$(cat <<EOF)`, its body on the lines after) waits after those,
-    /// for the end of the line, which inside a `${...}` has not come yet.
+    /// for the end of the line, which has not come yet inside a `${...}` or a subscript.
     fn take_back_here_documents(&mut self, (state, mut tags): (HereState, Vec<HereTag>)) {
         let inner = std::mem::take(&mut self.cross_state.current_here_tags);
-        self.cross_state.here_state = if inner.is_empty() || self.cross_state.braced_expansions > 0
-        {
+        self.cross_state.here_state = if inner.is_empty()
+            || matches!(
+                self.cross_state.nested,
+                Some(Nested::Parameter | Nested::Brackets(_))
+            ) {
             state
         } else {
             HereState::NextLineIsHereDoc
@@ -985,138 +988,97 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
         self.cross_state.current_here_tags = tags;
     }
 
-    /// The loop of [`Self::consume_nested_construct`].
+    /// The loop of [`Self::consume_nested_construct`]: whether the end was found.
     fn consume_nested_text(
         &mut self,
         state: &mut TokenParseState,
-        terminating_char: char,
-        nesting_open: &str,
-        mut nesting_count: u32,
-    ) -> Result<(), TokenizerError> {
-        let mut pending_here_doc_tokens = vec![];
-        let mut drain_here_doc_tokens = false;
-        let mut case = CaseScan::default();
-
-        // The nesting outside a `((` command that began inside the construct. The `)`s that
-        // close it end here as the terminating char, not as the `))` operator that ends its
-        // arithmetic, so the arithmetic ends when the nesting is back to this: it went on,
-        // and the `<<` of a later here-document was read as a shift (PI-02).
-        let mut arithmetic_command_nesting: Option<u32> = None;
+        keeps_blanks: bool,
+    ) -> Result<bool, TokenizerError> {
+        // The bodies of the here-documents that begin on a line, which come from the
+        // tokenizer before the rest of the line: held until its newline is written.
+        let mut bodies = std::collections::VecDeque::new();
+        let mut line_ended = false;
 
         loop {
-            let cur_token = if drain_here_doc_tokens && !pending_here_doc_tokens.is_empty() {
-                if pending_here_doc_tokens.len() == 1 {
-                    drain_here_doc_tokens = false;
-                }
-                pending_here_doc_tokens.remove(0)
+            line_ended = line_ended && !bodies.is_empty();
+            let token = if line_ended && let Some(token) = bodies.pop_front() {
+                token
             } else {
-                let was_arithmetic = self.cross_state.arithmetic_expansion;
-                let cur_token = self.next_token_until(Some(terminating_char), true)?;
-                if !was_arithmetic
-                    && self.cross_state.arithmetic_expansion
-                    && arithmetic_command_nesting.is_none()
-                {
-                    arithmetic_command_nesting = Some(nesting_count);
-                }
-
-                if matches!(
-                    cur_token.reason,
-                    TokenEndReason::HereDocumentBodyStart
-                        | TokenEndReason::HereDocumentBodyEnd
-                        | TokenEndReason::HereDocumentEndTag
-                ) {
-                    pending_here_doc_tokens.push(cur_token);
-                    continue;
-                }
-                cur_token
+                self.next_token_until()?
             };
-
-            if matches!(cur_token.reason, TokenEndReason::UnescapedNewLine)
-                && !pending_here_doc_tokens.is_empty()
-            {
-                pending_here_doc_tokens.push(cur_token);
-                drain_here_doc_tokens = true;
-                continue;
-            }
-
-            if let Some(cur_token_value) = cur_token.token {
-                state.append_str(cur_token_value.to_str());
-                case.token(&cur_token_value);
-
-                if matches!(&cur_token_value, Token::Operator(o, _) if o == nesting_open) {
-                    nesting_count += 1;
-                    // A parenthesised pattern — `(a*)` — brings its own opener, so its
-                    // closer must balance normally rather than being skipped.
-                    if case.expecting_pattern {
-                        case.pattern_had_open_paren = true;
-                    }
-                }
-            }
-
-            match cur_token.reason {
-                TokenEndReason::HereDocumentBodyStart => {
-                    state.append_char('\n');
-                }
-                // The text is re-parsed as a program, where any blank will do; bash's
-                // `declare -f` also prints a tab between these tokens as a space.
-                TokenEndReason::NonNewLineBlank(_) => state.append_char(' '),
-                TokenEndReason::SpecifiedTerminatingChar => {
-                    // A case pattern's closing paren has no opener, so it must not be
-                    // counted — otherwise the construct appears to end here.
-                    if case.depth > 0 && case.expecting_pattern && !case.pattern_had_open_paren {
-                        case.expecting_pattern = false;
-                        state.append_char(self.next_peeked_char()?);
+            if !line_ended {
+                match token.reason {
+                    TokenEndReason::HereDocumentBodyStart
+                    | TokenEndReason::HereDocumentBodyEnd
+                    | TokenEndReason::HereDocumentEndTag => {
+                        bodies.push_back(token);
                         continue;
                     }
+                    TokenEndReason::UnescapedNewLine if !bodies.is_empty() => {
+                        bodies.push_back(token);
+                        line_ended = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
 
-                    if case.pattern_had_open_paren {
-                        case.pattern_had_open_paren = false;
-                        case.expecting_pattern = false;
-                    }
-
-                    nesting_count -= 1;
-                    if arithmetic_command_nesting == Some(nesting_count) {
-                        arithmetic_command_nesting = None;
-                        self.cross_state.arithmetic_expansion = false;
-                    }
-                    if nesting_count == 0 {
-                        break;
-                    }
+            if let Some(token) = token.token {
+                state.append_str(token.to_str());
+            }
+            match token.reason {
+                TokenEndReason::HereDocumentBodyStart => state.append_char('\n'),
+                TokenEndReason::NonNewLineBlank(blank) => {
+                    state.append_char(if keeps_blanks { blank } else { ' ' });
+                }
+                TokenEndReason::SpecifiedTerminatingChar => {
                     state.append_char(self.next_peeked_char()?);
+                    return Ok(true);
                 }
-                TokenEndReason::EndOfInput => {
-                    return Err(TokenizerError::UnterminatedExpansion);
-                }
+                TokenEndReason::EndOfInput => return Ok(false),
                 _ => (),
             }
         }
-
-        state.append_char(self.next_peeked_char()?);
-        Ok(())
     }
 
-    /// Returns the next token from the input stream, optionally stopping early when a specified
-    /// terminating character is encountered.
-    ///
-    /// # Arguments
-    ///
-    /// * `terminating_char` - An optional character that, if encountered, will stop the
-    ///   tokenization process and return the token up to that character.
-    /// * `include_space` - If true, include spaces in the tokenization process. This is not
-    ///   typically the case, but can be helpful when needing to preserve the original source text
-    ///   embedded within a command substitution or similar construct.
+    /// Whether `c` ends the construct being read, with `state` the token before it. The end
+    /// of commands is looked at where a token would begin, once the one before is counted.
+    fn ends_nested(&self, state: &TokenParseState, c: char) -> bool {
+        match &self.cross_state.nested {
+            None => false,
+            Some(Nested::Parameter) => c == '}',
+            Some(Nested::Brackets(open)) => c == ']' && *open == 0,
+            Some(Nested::Commands(scan)) => {
+                (!state.started_token() || state.only_blanks_so_far()) && scan.ends_at(c)
+            }
+        }
+    }
+
+    /// Whether the word being read is inside `[[ ... ]]`.
+    fn in_double_brackets(&self) -> bool {
+        match &self.cross_state.nested {
+            Some(Nested::Commands(scan)) => scan.in_double_brackets(),
+            _ => self.cross_state.in_double_brackets,
+        }
+    }
+
+    /// Returns the next token from the input stream. Inside a construct
+    /// ([`CrossTokenParseState::nested`]) it stops before the character that ends it, and
+    /// the blanks are kept in the tokens, to write the construct's text from them.
     #[expect(clippy::cognitive_complexity)]
     #[expect(clippy::if_same_then_else)]
     #[expect(clippy::panic_in_result_fn)]
     #[expect(clippy::too_many_lines)]
     #[allow(clippy::unwrap_in_result)]
-    fn next_token_until(
-        &mut self,
-        terminating_char: Option<char>,
-        include_space: bool,
-    ) -> Result<TokenizeResult, TokenizerError> {
+    fn next_token_until(&mut self) -> Result<TokenizeResult, TokenizerError> {
         let mut state = TokenParseState::new(&self.cross_state.cursor);
         let mut result: Option<TokenizeResult> = None;
+        let include_space = self.cross_state.nested.is_some();
+        let in_text = matches!(self.cross_state.nested, Some(Nested::Parameter));
+        let in_parentheses = matches!(
+            &self.cross_state.nested,
+            Some(Nested::Commands(scan)) if scan.closing() == ')'
+        );
 
         while result.is_none() {
             // First satisfy token results from our queue. Once we exhaust the queue then
@@ -1189,7 +1151,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                 // In `$(...)`, a line of the tag and the `)` ends the here-document there,
                 // and the `)` ends the substitution, as Bash reads `v=$(cat <<EOF` ... `EOF)`
                 // (with a warning). It was read to the end of the input.
-                let closing = (terminating_char == Some(c) && c == ')')
+                let closing = (in_parentheses && c == ')')
                     .then(|| self.cross_state.current_here_tags.first())
                     .flatten()
                     .map(|tag| {
@@ -1228,7 +1190,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
             //
             // Look for the specially specified terminating char.
             //
-            } else if state.unquoted() && terminating_char == Some(c) {
+            } else if state.unquoted() && self.ends_nested(&state, c) {
                 result = state.delimit_current_token(
                     TokenEndReason::SpecifiedTerminatingChar,
                     &mut self.cross_state,
@@ -1260,7 +1222,11 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                         // minus operator.
                         //
 
-                        if state.is_specific_operator(")") && c == ')' {
+                        // Inside a construct its scan says where that ends.
+                        if state.is_specific_operator(")")
+                            && c == ')'
+                            && self.cross_state.nested.is_none()
+                        {
                             self.cross_state.arithmetic_expansion = false;
                         }
                     } else if state.is_specific_operator("<<") {
@@ -1271,6 +1237,9 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                             HereState::NextTokenIsHereTag { remove_tabs: true };
                     } else if state.is_specific_operator("(") && c == '(' {
                         self.cross_state.arithmetic_expansion = true;
+                        if let Some(Nested::Commands(scan)) = &mut self.cross_state.nested {
+                            scan.begins_arithmetic_command();
+                        }
                     }
 
                     let reason = if state.current_token() == "\n" {
@@ -1361,25 +1330,15 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
 
                             // Check to see if this is possibly an arithmetic expression
                             // (i.e., one that starts with `$((`).
-                            let (initial_nesting, is_arithmetic) =
-                                if matches!(self.peek_char()?, Some('(')) {
-                                    // Consume the second '(' and add it to the token.
-                                    state.append_char(self.next_peeked_char()?);
-                                    (2, true)
-                                } else {
-                                    (1, false)
-                                };
-
-                            // Inside an arithmetic expansion `<<` is a shift. The outer one's
-                            // state comes back at the end of an inner one: it was cleared, and
-                            // `$(( $((1)) << 2 ))` read `<< 2` as a here-document (PI-05).
-                            // A command substitution's text is commands, even inside one.
-                            let outer_arithmetic = self.cross_state.arithmetic_expansion;
-                            self.cross_state.arithmetic_expansion = is_arithmetic;
-
-                            self.consume_nested_construct(&mut state, ')', "(", initial_nesting)?;
-
-                            self.cross_state.arithmetic_expansion = outer_arithmetic;
+                            let (scan, is_arithmetic) = if self.peek_char()? == Some('(') {
+                                // Consume the second '(' and add it to the token.
+                                state.append_char(self.next_peeked_char()?);
+                                (CommandScan::after_two_parentheses(), true)
+                            } else {
+                                (CommandScan::new(')'), false)
+                            };
+                            let commands = Nested::Commands(scan);
+                            self.consume_nested_construct(&mut state, commands, is_arithmetic)?;
                         }
 
                         Some('[') => {
@@ -1389,15 +1348,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                             // Consume the '[' and add it to the token.
                             state.append_char(self.next_peeked_char()?);
 
-                            // Keep track that we're in an arithmetic expression, since
-                            // some text will be interpreted differently as a result; the
-                            // outer state comes back at its end, as for `$((`.
-                            let outer_arithmetic = self.cross_state.arithmetic_expansion;
-                            self.cross_state.arithmetic_expansion = true;
-
-                            self.consume_nested_construct(&mut state, ']', "[", 1)?;
-
-                            self.cross_state.arithmetic_expansion = outer_arithmetic;
+                            self.consume_nested_construct(&mut state, Nested::Brackets(0), true)?;
                         }
 
                         Some('{') => {
@@ -1407,95 +1358,21 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                             // Consume the '{' and add it to the token.
                             state.append_char(self.next_peeked_char()?);
 
-                            // `${ cmd; }` and `${| cmd; }` run commands: a brace group in them
-                            // (a function's body) has a `}` of its own, which does not end
-                            // them, as in Bash. The first `}` ended them.
-                            let funsub = matches!(self.peek_char()?, Some(' ' | '\t' | '\n' | '|'));
-                            let mut groups = 0_usize;
-
-                            let mut pending_here_doc_tokens = vec![];
-                            let mut drain_here_doc_tokens = false;
-
-                            // The words inside are the expansion's, not the line's: with a
-                            // here-document pending on the line, `cat <<EOF >"${f}"` lost
-                            // `f` and read `${}`.
-                            let outer = self.set_aside_here_documents();
-                            self.cross_state.braced_expansions += 1;
-
-                            loop {
-                                let cur_token = if drain_here_doc_tokens
-                                    && !pending_here_doc_tokens.is_empty()
-                                {
-                                    if pending_here_doc_tokens.len() == 1 {
-                                        drain_here_doc_tokens = false;
-                                    }
-
-                                    pending_here_doc_tokens.remove(0)
-                                } else {
-                                    let cur_token = self.next_token_until(
-                                        Some('}'),
-                                        true, /* preserve whitespace in substitution */
-                                    )?;
-
-                                    // See if this is a here-document-related token we need to hold
-                                    // onto until after we've seen all the tokens that need to show
-                                    // up before we get to the body.
-                                    if matches!(
-                                        cur_token.reason,
-                                        TokenEndReason::HereDocumentBodyStart
-                                            | TokenEndReason::HereDocumentBodyEnd
-                                            | TokenEndReason::HereDocumentEndTag
-                                    ) {
-                                        pending_here_doc_tokens.push(cur_token);
-                                        continue;
-                                    }
-
-                                    cur_token
-                                };
-
-                                if matches!(cur_token.reason, TokenEndReason::UnescapedNewLine)
-                                    && !pending_here_doc_tokens.is_empty()
-                                {
-                                    pending_here_doc_tokens.push(cur_token);
-                                    drain_here_doc_tokens = true;
-                                    continue;
+                            // `${ cmd; }` and `${| cmd; }` run commands.
+                            if matches!(self.peek_char()?, Some(' ' | '\t' | '\n' | '|')) {
+                                if self.peek_char()? == Some('|') {
+                                    state.append_char(self.next_peeked_char()?);
                                 }
-
-                                if let Some(cur_token_value) = cur_token.token {
-                                    // Whitespace before a token is kept with it here.
-                                    if funsub && cur_token_value.to_str().trim() == "{" {
-                                        groups += 1;
-                                    }
-                                    state.append_str(cur_token_value.to_str());
-                                }
-
-                                match cur_token.reason {
-                                    TokenEndReason::HereDocumentBodyStart => {
-                                        state.append_char('\n');
-                                    }
-                                    TokenEndReason::NonNewLineBlank(blank) => {
-                                        state.append_char(blank);
-                                    }
-                                    // The end of a brace group inside, not of the expansion.
-                                    TokenEndReason::SpecifiedTerminatingChar if groups > 0 => {
-                                        state.append_char(self.next_peeked_char()?);
-                                        groups -= 1;
-                                    }
-                                    TokenEndReason::SpecifiedTerminatingChar => {
-                                        // We hit the end brace we were looking for but did not
-                                        // yet consume it. Do so now.
-                                        state.append_char(self.next_peeked_char()?);
-                                        break;
-                                    }
-                                    TokenEndReason::EndOfInput => {
-                                        return Err(TokenizerError::UnterminatedVariable);
-                                    }
-                                    _ => (),
-                                }
+                                let commands = Nested::Commands(CommandScan::new('}'));
+                                self.consume_nested_construct(&mut state, commands, false)?;
+                            } else {
+                                let arithmetic = self.cross_state.arithmetic_expansion;
+                                self.consume_nested_construct(
+                                    &mut state,
+                                    Nested::Parameter,
+                                    arithmetic,
+                                )?;
                             }
-
-                            self.cross_state.braced_expansions -= 1;
-                            self.take_back_here_documents(outer);
                         }
                         _ => {
                             // This is either a different character, or else the end of the string.
@@ -1544,7 +1421,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
             // unquoted start of an extglob pattern, *and* if the current character
             // is an open parenthesis, then this begins an extglob pattern.
             else if c == '('
-                && (self.options.enable_extended_globbing || self.cross_state.in_double_brackets)
+                && (self.options.enable_extended_globbing || self.in_double_brackets())
                 && state.unquoted()
                 && !state.in_operator()
                 && state
@@ -1588,7 +1465,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
             {
                 self.consume_char()?;
                 state.append_char(c);
-                self.consume_nested_construct(&mut state, ']', "[", 1)?;
+                self.consume_nested_construct(&mut state, Nested::Brackets(0), true)?;
             //
             // [bash] A process substitution inside a word is part of the word:
             // `--file=<(cmd)`, `f=<(cmd)`. It ended the word there, and `--file=` and the
@@ -1603,7 +1480,8 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                 self.consume_char()?;
                 state.append_char(c);
                 state.append_char(self.next_peeked_char()?);
-                self.consume_nested_construct(&mut state, ')', "(", 1)?;
+                let commands = Nested::Commands(CommandScan::new(')'));
+                self.consume_nested_construct(&mut state, commands, false)?;
             //
             // If the character *can* start an operator, then it will.
             //
@@ -1618,6 +1496,20 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                     self.consume_char()?;
                     state.append_char(c);
                 }
+            //
+            // A `[` or `]` inside a subscript, `a[b[1] + 1]=x`: the first `]` ended it.
+            //
+            } else if matches!(c, '[' | ']')
+                && state.unquoted()
+                && let Some(Nested::Brackets(open)) = &mut self.cross_state.nested
+            {
+                *open = if c == '[' {
+                    *open + 1
+                } else {
+                    open.saturating_sub(1)
+                };
+                self.consume_char()?;
+                state.append_char(c);
             //
             // Whitespace gets discarded (and delimits tokens).
             //
@@ -1638,9 +1530,8 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
                 self.consume_char()?;
             }
             //
-            // N.B. We need to remember if we were recursively called in a variable
-            // expansion expression; in that case we won't think a token was started but...
-            // we'd be wrong.
+            // N.B. In a variable's expansion no token was started here, but the `#` of `${#x}`
+            // begins no comment.
             //
             // The `!only_blanks_so_far` clause keeps a comment recognizable inside a nested
             // construct. With `include_space`, a blank is appended to the token when none is
@@ -1651,7 +1542,7 @@ impl<'a, R: ?Sized + std::io::BufRead> Tokenizer<'a, R> {
             // was fine.
             //
             else if !state.token_is_operator
-                && (state.started_token() || matches!(terminating_char, Some('}')))
+                && (state.started_token() || in_text)
                 && !(c == '#' && state.only_blanks_so_far())
             {
                 self.consume_char()?;
@@ -1845,7 +1736,7 @@ fn is_name(word: &str) -> bool {
 
 /// Whether `word` is an assignment: `name=`, `name+=`, or either after a subscript,
 /// `name[…]=`, whose `]` is the one that closes its `[`.
-fn is_assignment_word(word: &str) -> bool {
+pub(crate) fn is_assignment_word(word: &str) -> bool {
     let name_end = word
         .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
         .unwrap_or(word.len());
