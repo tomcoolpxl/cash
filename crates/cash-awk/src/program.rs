@@ -313,6 +313,10 @@ pub enum SpecialVar {
     Subsep,
     /// gawk's IGNORECASE
     IgnoreCase,
+    /// gawk's FPAT, the regex a field matches
+    Fpat,
+    /// gawk's FIELDWIDTHS
+    FieldWidths,
 
     /// the total number of special variables
     Count,
@@ -356,6 +360,19 @@ pub enum BuiltinFunction {
     ToLower,
     ToUpper,
     IsArray,
+    /// gawk's `typeof(x)`, of a value, a variable or an element
+    TypeOf,
+    /// `typeof($n)`: the argument is the field's number, as its value does not say whether
+    /// the record has it
+    TypeOfField,
+    /// gawk's `strtonum(s)`, which reads hexadecimal and octal
+    StrToNum,
+
+    // gawk's time functions
+    Strftime,
+    Mktime,
+    Systime,
+
     // gawk's sorts, of an array's values and of its indices
     Asort,
     Asorti,

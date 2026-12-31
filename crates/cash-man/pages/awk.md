@@ -47,6 +47,21 @@ A value from the shell, with `-v`:
 
     awk -v min=2 'NF >= min' pairs.txt
 
+Fields by what they hold, with `FPAT`: a CSV line whose quoted field has a comma:
+
+    echo 'Ann,"Main St, 5",Gent' |
+        awk -v FPAT='([^,]*)|("[^"]*")' '{ print NF; print $2 }'
+
+Columns of a fixed width, with `FIELDWIDTHS`:
+
+    echo '20240131Gent' |
+        awk -v FIELDWIDTHS='4 2 2 *' '{ print $1 "-" $2 "-" $3, $4 }'
+
+A date from seconds since 1970, here in UTC, and seconds from a date:
+
+    awk 'BEGIN { print strftime("%Y-%m-%d %H:%M", 1700000000, 1)
+                 print mktime("2023 11 14 22 13 20", 1) }'
+
 Reformat with `printf`:
 
     awk -F= '{ printf "%-8s %s\n", $1, $2 }' config.ini
@@ -108,7 +123,42 @@ that cannot be read.
 
 cash's awk takes much of gawk's: `gensub`, `asort` and `asorti`, arrays of arrays
 (`a[i][j]`), `IGNORECASE`, `**`, `match(s, re, arr)` with the groups in `arr`, and
-gawk's error messages.
+gawk's error messages. It has no `patsplit`, `|&`, `PROCINFO`, `SYMTAB`, `RT`,
+`@include` or namespaces, and no hexadecimal numbers in a program.
+
+Two variables split a record another way than `FS`. The last of the three to be
+assigned decides, from the next record on:
+
+    FPAT           a regular expression that a field matches
+    FIELDWIDTHS    the width of each field in characters: "4 2 2"; "3:5"
+                   skips 3 first, and a last "*" takes the rest
+
+More functions:
+
+    strtonum(s)    the number in s, also 0x1F (hexadecimal) and 017 (octal)
+    systime()      the time now, in seconds since 1970
+    strftime(f, t, utc)
+                   t (now, if left out) formatted as date +FORMAT does,
+                   in UTC when utc is true
+    mktime(s, utc) the seconds since 1970 of "YYYY MM DD HH MM SS", or -1
+                   if s is no date
+    typeof(x)      array, number, string, strnum (input that looks like a
+                   number), regexp, unassigned or untyped
+
+Times are in the zone `TZ` names, or Windows' own.
+
+`switch` picks a `case` by a number, a string or a regular expression, and runs on
+into the next one until a `break`:
+
+    printf '%s\n' start 7 | awk '{
+        switch ($1) {
+        case "start": print "begin"; break
+        case /^[0-9]+$/: print "number"; break
+        default: print "other"
+        }
+    }'
+
+`@/re/` is a regular expression as a value: `r = @/ab+/; if ($0 ~ r) ...`.
 
 ### Pipes and commands
 

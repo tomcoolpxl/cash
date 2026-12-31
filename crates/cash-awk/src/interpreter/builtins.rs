@@ -420,7 +420,7 @@ pub(crate) fn builtin_split(
         None
     } else {
         let sep_val = stack.pop_scalar_value()?;
-        if matches!(&sep_val.value, AwkValueVariant::Regex { .. }) {
+        if matches!(&sep_val.value, AwkValueVariant::Regex(_)) {
             let ere = sep_val.into_ere(&global_env.convfmt)?;
             // A regex of one character is that character, as in gawk: `/./` splits at
             // dots, `/ /` at each space, and IGNORECASE leaves it be; it was the regex.
@@ -475,6 +475,69 @@ pub(crate) fn builtin_split(
     }
     stack.push_value(n as f64)?;
     Ok(FieldsState::Ok)
+}
+
+/// gawk's `strtonum(text)`: the number `text` starts with, hexadecimal after `0x`, octal
+/// after a `0`, else decimal as anywhere in awk. White space or a sign before the `0`
+/// makes it decimal, and so do an `8`, a `9`, a point or an exponent among its digits.
+pub(crate) fn strtonum(text: &str) -> Result<f64, String> {
+    if let Some(digits) = text.strip_prefix("0x").or_else(|| text.strip_prefix("0X")) {
+        return hexadecimal(digits);
+    }
+    if !text.starts_with('0') {
+        return Ok(strtod(text));
+    }
+    let digits = text.bytes().take_while(u8::is_ascii_digit);
+    let mut value = 0.0;
+    for digit in digits.clone() {
+        if digit > b'7' {
+            return Ok(strtod(text));
+        }
+        value = f64::mul_add(value, 8.0, f64::from(digit - b'0'));
+    }
+    if let Some(b'.' | b'e' | b'E') = text.as_bytes().get(digits.count()) {
+        return Ok(strtod(text));
+    }
+    Ok(value)
+}
+
+/// The hexadecimal number `text` starts with, its `0x` taken off: digits, perhaps with a
+/// point, which gawk takes only with an exponent after it, and a power of two after `p`.
+fn hexadecimal(text: &str) -> Result<f64, String> {
+    let mut chars = text.chars().peekable();
+    let mut value = 0.0;
+    let mut scale = 0_i32;
+    let mut point = false;
+    loop {
+        match chars.peek().and_then(|c| c.to_digit(16)) {
+            Some(digit) => {
+                value = f64::mul_add(value, 16.0, f64::from(digit));
+                if point {
+                    scale = scale.saturating_sub(4);
+                }
+            }
+            None if !point && chars.peek() == Some(&'.') => point = true,
+            None => break,
+        }
+        chars.next();
+    }
+    if chars.next_if(|c| matches!(c, 'p' | 'P')).is_some() {
+        let sign = chars.next_if(|c| matches!(c, '+' | '-'));
+        let digits: String = std::iter::from_fn(|| chars.next_if(char::is_ascii_digit)).collect();
+        // Past an `i32` the number is infinite or 0 whatever the exponent is.
+        let power = if digits.is_empty() {
+            0
+        } else {
+            digits.parse().unwrap_or(i32::MAX)
+        };
+        scale = scale.saturating_add(if sign == Some('-') { -power } else { power });
+    } else if point {
+        return Err("hexadecimal floating point constants require an exponent".to_string());
+    }
+    if value == 0.0 {
+        return Ok(0.0);
+    }
+    Ok(value * 2_f64.powi(scale))
 }
 
 /// What gawk's `asort` and `asorti` sort by, `how` names it: `@val_type_asc` and the
@@ -600,6 +663,7 @@ impl Sorted {
             AwkValueVariant::String(text) if !text.is_numeric => {
                 Sorted::String(text.as_str().to_string())
             }
+            AwkValueVariant::Regex(ere) => Sorted::String(ere.text().to_string()),
             _ => Sorted::Number(
                 value.scalar_as_f64(),
                 value
@@ -738,6 +802,21 @@ pub(crate) fn call_simple_builtin(
         BuiltinFunction::IsArray => {
             let is_array = stack.pop_array_or_scalar(false)?.is_ok();
             stack.push_value(if is_array { 1.0 } else { 0.0 })?;
+        }
+        BuiltinFunction::TypeOf => {
+            let name = stack.pop_type_name()?;
+            stack.push_value(name)?;
+        }
+        BuiltinFunction::StrToNum => {
+            let value = stack.pop_scalar_value()?;
+            // Input that looks like a number is one already, and `011` of it is eleven, as in
+            // gawk: only a string is read for hexadecimal and octal.
+            let number = match &value.value {
+                AwkValueVariant::String(text) if !text.is_numeric => strtonum(text)?,
+                AwkValueVariant::Regex(ere) => strtonum(ere.text())?,
+                _ => value.scalar_as_f64(),
+            };
+            stack.push_value(number)?;
         }
         BuiltinFunction::Split => return builtin_split(stack, global_env, argc),
         BuiltinFunction::Sprintf => {

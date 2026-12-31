@@ -23,6 +23,59 @@ pub struct Regex {
     /// The regex that ignores case, made when IGNORECASE first asks for it.
     folded: std::cell::OnceCell<MetaRegex>,
     pattern_string: String,
+    /// The text of an `@/re/`, whose escapes the pattern has made already.
+    source: Option<String>,
+}
+
+/// gawk's FPAT: a regex that says what a field is, not what separates two.
+pub struct ContentPattern {
+    /// The engine that ignored case or not when FPAT was assigned: gawk's does not follow a
+    /// later IGNORECASE.
+    engine: MetaRegex,
+}
+
+impl ContentPattern {
+    pub fn new(pattern: &str) -> Result<Self, String> {
+        Ok(Self {
+            engine: Regex::dynamic(pattern)?.engine().clone(),
+        })
+    }
+
+    /// Gives `store` each field of `record` with its number, from 0: each match, but no empty
+    /// one where the match before ended. Each match is looked for in what follows the one
+    /// before as if that were a text of its own, as in gawk: `^a` is every one of `aaa`.
+    pub fn fields<'s>(
+        &self,
+        record: &'s str,
+        mut store: impl FnMut(usize, &'s str) -> Result<(), String>,
+    ) -> Result<(), String> {
+        // An empty record has no field, though an empty match would give it one.
+        if record.is_empty() {
+            return Ok(());
+        }
+        let mut rest = record;
+        let mut after_match = false;
+        let mut index = 0;
+        while let Some(found) = self.engine.find(rest) {
+            if !(found.is_empty() && found.start() == 0 && after_match) {
+                store(index, rest.get(found.range()).unwrap_or_default())?;
+                index += 1;
+            }
+            // Past an empty match by a character, or it would be found for ever.
+            let step = if found.is_empty() {
+                let next = rest.get(found.end()..).and_then(|rest| rest.chars().next());
+                match next {
+                    Some(c) => c.len_utf8(),
+                    None => break,
+                }
+            } else {
+                0
+            };
+            after_match = !found.is_empty();
+            rest = rest.get(found.end() + step..).unwrap_or_default();
+        }
+        Ok(())
+    }
 }
 
 thread_local! {
@@ -556,7 +609,23 @@ impl Regex {
             translated,
             folded: std::cell::OnceCell::new(),
             pattern_string: pattern.to_string(),
+            source: None,
         })
+    }
+
+    /// This regex with `source`, the text of the `@/re/` it was made of, as its text.
+    #[must_use]
+    pub fn with_source(self, source: &str) -> Self {
+        Self {
+            source: Some(source.to_string()),
+            ..self
+        }
+    }
+
+    /// The text a strongly typed regex has as a string: what the program has between the
+    /// slashes, its escapes as written, as in gawk.
+    pub fn text(&self) -> &str {
+        self.source.as_deref().unwrap_or(&self.pattern_string)
     }
 
     /// The engine to match with: the one that ignores case under IGNORECASE.

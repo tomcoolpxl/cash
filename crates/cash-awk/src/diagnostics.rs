@@ -230,10 +230,10 @@ impl std::fmt::Display for CompilerErrors {
 }
 
 /// The words gawk reserves, which are no operand: a `/` after one starts a regex.
-const KEYWORDS: [&str; 22] = [
+const KEYWORDS: [&str; 23] = [
     "BEGIN", "END", "function", "func", "if", "else", "while", "for", "do", "break", "continue",
     "next", "nextfile", "exit", "return", "delete", "getline", "print", "printf", "in", "case",
-    "default",
+    "default", "switch",
 ];
 
 /// The operators of two or three characters, longest first, read as one token.
@@ -677,10 +677,11 @@ fn function_header_error(text: &str) -> Option<usize> {
 }
 
 /// The names of gawk's builtin functions, which a function cannot be named.
-pub(crate) const BUILTIN_NAMES: [&str; 26] = [
+pub(crate) const BUILTIN_NAMES: [&str; 31] = [
     "atan2", "cos", "sin", "exp", "log", "sqrt", "int", "rand", "srand", "gsub", "index", "length",
     "match", "split", "sprintf", "sub", "substr", "tolower", "toupper", "close", "fflush",
-    "system", "isarray", "asort", "asorti", "gensub",
+    "system", "isarray", "asort", "asorti", "gensub", "strtonum", "strftime", "mktime", "systime",
+    "typeof",
 ];
 
 /// gawk's error for the program `source`, which does not parse: pest's attempt with a

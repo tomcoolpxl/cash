@@ -14,7 +14,7 @@ use super::array::Array;
 use super::format::special_float_text;
 use super::stack::{ARRAY_IN_SCALAR_CONTEXT, SCALAR_IN_ARRAY_CONTEXT};
 use super::string::AwkString;
-use super::{bool_to_f64, is_integer, sprintf, strtod};
+use super::{is_integer, sprintf, strtod};
 use crate::program::SpecialVar;
 use crate::regex::Regex;
 
@@ -24,10 +24,9 @@ pub(crate) enum AwkValueVariant {
     Number(f64),
     String(AwkString),
     Array(Array),
-    Regex {
-        ere: Rc<Regex>,
-        matches_record: bool,
-    },
+    /// A regex as itself: gawk's strongly typed `@/re/`, or the operand of `~` and of a
+    /// builtin taking one. A bare `/re/` elsewhere is a number.
+    Regex(Rc<Regex>),
     Uninitialized,
     UninitializedScalar,
 }
@@ -59,7 +58,8 @@ impl AwkValue {
             AwkValueVariant::String(s) => strtod(s.as_str()),
             // A value not yet used as either scalar or array reads as the empty scalar.
             AwkValueVariant::UninitializedScalar | AwkValueVariant::Uninitialized => 0.0,
-            AwkValueVariant::Regex { matches_record, .. } => bool_to_f64(*matches_record),
+            // gawk's: `@/12/ + 1` is 1.
+            AwkValueVariant::Regex(_) => 0.0,
             #[expect(
                 clippy::panic,
                 reason = "callers read only values checked to be scalars"
@@ -78,7 +78,7 @@ impl AwkValue {
                     !s.is_empty()
                 }
             }
-            AwkValueVariant::Regex { matches_record, .. } => *matches_record,
+            AwkValueVariant::Regex(ere) => !ere.text().is_empty(),
             AwkValueVariant::UninitializedScalar | AwkValueVariant::Uninitialized => false,
             #[expect(
                 clippy::panic,
@@ -110,9 +110,7 @@ impl AwkValue {
                 }
             }
             AwkValueVariant::String(s) => Ok(s),
-            AwkValueVariant::Regex { matches_record, .. } => {
-                Ok(if matches_record { "1" } else { "0" }.into())
-            }
+            AwkValueVariant::Regex(ere) => Ok(ere.text().into()),
             AwkValueVariant::UninitializedScalar | AwkValueVariant::Uninitialized => {
                 Ok(AwkString::default())
             }
@@ -129,6 +127,19 @@ impl AwkValue {
             }
         }
         Ok(())
+    }
+
+    /// The name gawk's `typeof` gives the value's type.
+    pub(crate) fn type_name(&self) -> &'static str {
+        match &self.value {
+            AwkValueVariant::Number(_) => "number",
+            AwkValueVariant::String(text) if text.is_numeric => "strnum",
+            AwkValueVariant::String(_) => "string",
+            AwkValueVariant::Array(_) => "array",
+            AwkValueVariant::Regex(_) => "regexp",
+            AwkValueVariant::Uninitialized => "untyped",
+            AwkValueVariant::UninitializedScalar => "unassigned",
+        }
     }
 
     /// Whether the value is an array or may become one, not yet used.
@@ -186,7 +197,7 @@ impl AwkValue {
     /// CONVFMT (`num_fmt`) gives it, as in gawk; a number was an error.
     pub(crate) fn into_ere(self, num_fmt: &str) -> Result<Rc<Regex>, String> {
         match self.value {
-            AwkValueVariant::Regex { ere, .. } => Ok(ere),
+            AwkValueVariant::Regex(ere) => Ok(ere),
             AwkValueVariant::String(s) => cached_dynamic_ere(s),
             AwkValueVariant::Number(_) => cached_dynamic_ere(self.scalar_to_string(num_fmt)?),
             AwkValueVariant::UninitializedScalar | AwkValueVariant::Uninitialized => {
@@ -210,14 +221,11 @@ impl AwkValue {
         }
     }
 
-    /// The ERE `ere` as the operand of `~` or of a builtin taking an ERE, which uses
-    /// only the expression, not its match against $0 (posixutils 294e99a7).
+    /// The ERE `ere` as a value of its own, not its match against $0: `@/re/`, or the
+    /// operand of `~` or of a builtin taking an ERE (posixutils 294e99a7).
     pub(crate) fn ere_operand(ere: Rc<Regex>) -> Self {
         Self {
-            value: AwkValueVariant::Regex {
-                ere,
-                matches_record: false,
-            },
+            value: AwkValueVariant::Regex(ere),
             ref_type: AwkRefType::None,
         }
     }

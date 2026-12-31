@@ -1,0 +1,16 @@
+array number number string number string number
+untyped untyped
+unassigned unassigned
+untyped 1 untyped untyped
+untyped untyped
+array array
+untyped
+array
+unassigned unassigned unassigned number
+strnum string string unassigned string unassigned
+number string
+number string number
+strnum string
+regexp a\.b+ 5 string regexp regexp
+1 0 0 0
+2 [a.b]-[a.bb] 2 2

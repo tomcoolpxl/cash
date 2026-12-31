@@ -7735,3 +7735,166 @@ fn awk_logical_ere_getline_fs_and_close_semantics() {
         ),
     ]);
 }
+
+#[test]
+fn awk_fpat_and_fieldwidths_split_as_gawk_does() {
+    test_awk!(gawk_field_modes);
+}
+
+#[test]
+fn awk_switch_runs_as_gawks_does() {
+    test_awk!(gawk_switch);
+}
+
+#[test]
+fn awk_typeof_and_typed_regexes_are_gawks() {
+    test_awk!(gawk_types_and_numbers);
+}
+
+#[test]
+fn awk_strtonum_and_the_time_functions_are_gawks() {
+    test_awk!(gawk_strtonum_and_time);
+}
+
+// Records, `getline` and paragraph mode go by FPAT and FIELDWIDTHS, where a newline is an
+// ordinary character; the outputs are gawk 5.4.2's.
+#[test]
+fn awk_records_are_split_by_the_mode_assigned_last() {
+    assert_awk_cases(&[
+        (
+            "BEGIN { FPAT = \"[0-9]+\" } { print NF, $2 } NR == 1 { getline; print NF, $1 }",
+            "a1b22\nq7\nz\n",
+            "2 22\n1 7\n0 \n",
+        ),
+        (
+            "BEGIN { RS = \"\"; FPAT = \"[^,]+\" } { print NF, $1 }",
+            "a b\nc,1d\n",
+            "2 a b\nc\n",
+        ),
+        (
+            "BEGIN { RS = \"\"; FIELDWIDTHS = \"3 *\" } { print NF, $2 }",
+            "a\nbcd\n",
+            "2 cd\n",
+        ),
+        (
+            "{ print NF; FIELDWIDTHS = \"1 1 1\" }",
+            "a b\nabcd\n",
+            "2\n3\n",
+        ),
+    ]);
+}
+
+// The last of -F, -v and an operand decides, as in gawk.
+#[test]
+fn awk_options_and_operands_choose_the_split_mode() {
+    let show = "{ print NF, $1 }";
+    for (args, output) in [
+        (vec!["-vFPAT=[a-z]+", show], "2 a\n"),
+        (vec!["-vFPAT=[a-z]+", "-F1", show], "2 a\n"),
+        (vec!["-F1", "-vFIELDWIDTHS=3 *", show], "2 a1b\n"),
+        (vec!["-vFIELDWIDTHS=3 *", "-F2", show], "2 a1b\n"),
+        (vec![show, "FIELDWIDTHS=2 1", "-"], "2 a1\n"),
+    ] {
+        run_test(TestPlan {
+            cmd: String::from("awk"),
+            args: args.into_iter().map(String::from).collect(),
+            stdin_data: String::from("a1b2\n"),
+            expected_out: String::from(output),
+            expected_err: String::new(),
+            expected_exit_code: 0,
+        });
+    }
+}
+
+// What gawk 5.4.2 refuses, with its status: 1 reading the program, 2 running it.
+#[test]
+fn awk_gawks_additions_refuse_what_gawk_refuses() {
+    for (program, status, error) in [
+        ("BEGIN { FPAT = \"(\" }", 2, "invalid regexp"),
+        ("BEGIN { FPAT = \"*\" }", 2, "invalid regexp"),
+        (
+            "BEGIN { FIELDWIDTHS = \"2 x\" }",
+            2,
+            "invalid FIELDWIDTHS value, for field 2, near `x'",
+        ),
+        ("BEGIN { FIELDWIDTHS = \"0\" }", 2, "for field 1, near `0'"),
+        ("BEGIN { FIELDWIDTHS = \"2:0\" }", 2, "near `0'"),
+        ("BEGIN { FIELDWIDTHS = \"2,3\" }", 2, "near `2,3'"),
+        ("BEGIN { FIELDWIDTHS = \"2\\n3\" }", 2, "for field 1"),
+        ("BEGIN { FIELDWIDTHS = \"99999999999\" }", 2, "for field 1"),
+        (
+            "BEGIN { FIELDWIDTHS = \"* 1\" }",
+            2,
+            "`*' must be the last designator in FIELDWIDTHS",
+        ),
+        (
+            "BEGIN { strtonum(\"0x1.8\") }",
+            2,
+            "hexadecimal floating point constants require an exponent",
+        ),
+        (
+            "BEGIN { strtonum() }",
+            1,
+            "0 is invalid as number of arguments for strtonum",
+        ),
+        (
+            "BEGIN { mktime(1, 2, 3) }",
+            1,
+            "3 is invalid as number of arguments for mktime",
+        ),
+        ("BEGIN { print systime }", 1, "syntax error"),
+        ("BEGIN { a[1]; strftime(a) }", 2, "attempt to use array `a'"),
+        (
+            "BEGIN { a[1]; switch (a) { } }",
+            2,
+            "attempt to use array `a'",
+        ),
+        (
+            "function typeof(x) { } BEGIN { }",
+            1,
+            "`typeof' is a built-in function, it cannot be redefined",
+        ),
+        (
+            "function strftime(x) { } BEGIN { }",
+            1,
+            "`strftime' is a built-in function, it cannot be redefined",
+        ),
+        ("BEGIN { switch = 1 }", 1, "syntax error"),
+        ("BEGIN { case = 1 }", 1, "syntax error"),
+        ("BEGIN { default = 1 }", 1, "syntax error"),
+        (
+            "BEGIN { switch (1) { case 1: case \"1\": print } }",
+            1,
+            "duplicate case values in switch body: 1",
+        ),
+        (
+            "BEGIN { switch (1) { default: ; default: } }",
+            1,
+            "duplicate `default' detected in switch body",
+        ),
+        (
+            "BEGIN { switch (1) { case 1: continue } }",
+            1,
+            "`continue' is not allowed outside a loop",
+        ),
+        (
+            "BEGIN { switch (1) { case 1 + 1: print } }",
+            1,
+            "syntax error",
+        ),
+        ("BEGIN { switch (1) { case x: print } }", 1, "syntax error"),
+        ("BEGIN { switch (1) { print } }", 1, "syntax error"),
+        ("BEGIN { print @/a/ }", 1, "syntax error"),
+        ("BEGIN { x = @/a/ \"b\" }", 1, "syntax error"),
+    ] {
+        let (stdout, stderr, code) = awk_with_deadline(program);
+        assert_eq!((stdout.as_str(), code), ("", Some(status)), "{program}");
+        assert!(stderr.contains(error), "{program}: {stderr}");
+    }
+    // Names that only start with the new words are a program's own, as before.
+    assert_awk_cases(&[(
+        "function typeofs(x) { return x } BEGIN { switches = 1; cases = 2; defaults = 3; systimes = 4; print typeofs(switches + cases), defaults, systimes }",
+        "",
+        "3 3 4\n",
+    )]);
+}

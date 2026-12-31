@@ -565,6 +565,7 @@ version = "2.9.0"
 dependencies = [
  "cash-win32",
  "clap",
+ "jiff 1.1.1",
  "lexical",
  "pest",
  "pest_derive",

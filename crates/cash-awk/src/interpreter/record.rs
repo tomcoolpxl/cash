@@ -7,19 +7,88 @@
 // SPDX-License-Identifier: MIT
 //
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use super::string::AwkString;
 use super::value::{AwkRefType, AwkValue, AwkValueRef};
 use super::{GlobalEnv, maybe_numeric_string};
-use crate::regex::Regex;
+use crate::regex::{ContentPattern, Regex};
 
 pub(crate) enum FieldSeparator {
     Default,
     Char(u8),
     Ere(Rc<Regex>),
     Null,
+    /// No separator: gawk's FPAT, what each field is
+    Content(ContentPattern),
+    /// No separator: gawk's FIELDWIDTHS, where each field is
+    Widths(Vec<FieldWidth>),
+}
+
+/// A field of gawk's FIELDWIDTHS, in characters.
+pub(crate) struct FieldWidth {
+    /// How many characters before it are no field's.
+    skip: usize,
+    width: usize,
+}
+
+/// The fields `text`, a value of FIELDWIDTHS, describes: widths with blanks between them,
+/// each with what to skip before it, `2:5`, and `*` for what is left as the last.
+pub(crate) fn parse_field_widths(text: &str) -> Result<Vec<FieldWidth>, String> {
+    let blank = [' ', '\t'];
+    let mut widths = Vec::new();
+    let mut rest = text.trim_start_matches(blank);
+    while !rest.is_empty() {
+        // gawk names the field, and what is left from the number it cannot take.
+        let invalid = |near: &str| {
+            format!(
+                "invalid FIELDWIDTHS value, for field {}, near `{near}'",
+                widths.len() + 1
+            )
+        };
+        let number = |text: &str| -> Option<(usize, usize)> {
+            let digits = text.strip_prefix('+').unwrap_or(text);
+            let count = digits.bytes().take_while(u8::is_ascii_digit).count();
+            let value: u32 = digits.get(..count)?.parse().ok()?;
+            let length = text.len() - digits.len() + count;
+            (value > 0).then_some((usize::try_from(value).ok()?, length))
+        };
+        let mut skip = 0;
+        if let Some((value, length)) = number(rest)
+            && let Some(after) = rest.get(length..).and_then(|rest| rest.strip_prefix(':'))
+        {
+            skip = value;
+            rest = after;
+        }
+        if let Some(after) = rest.strip_prefix('*') {
+            if !after.trim_start_matches(blank).is_empty() {
+                return Err("`*' must be the last designator in FIELDWIDTHS".to_string());
+            }
+            widths.push(FieldWidth {
+                skip,
+                width: usize::MAX,
+            });
+            break;
+        }
+        let (width, length) = number(rest).ok_or_else(|| invalid(rest))?;
+        let after = rest.get(length..).unwrap_or_default();
+        if !after.is_empty() && !after.starts_with(blank) {
+            return Err(invalid(rest));
+        }
+        widths.push(FieldWidth { skip, width });
+        rest = after.trim_start_matches(blank);
+    }
+    Ok(widths)
+}
+
+/// `text` cut after its first `count` characters, or at its end.
+fn split_at_char(text: &str, count: usize) -> (&str, &str) {
+    let at = text
+        .char_indices()
+        .nth(count)
+        .map_or(text.len(), |(at, _)| at);
+    text.split_at(at)
 }
 
 /// Escape a character for use in an ERE pattern.
@@ -90,7 +159,50 @@ pub(crate) fn split_record<S: FnMut(usize, AwkString) -> Result<(), String>>(
             s.push(c);
             store_result(i, string(&s))
         }),
+        FieldSeparator::Content(pattern) => {
+            split_by_content(&record, pattern, &mut |i, s| store_result(i, string(s)))
+        }
+        FieldSeparator::Widths(widths) => {
+            split_by_widths(&record, widths, &mut |i, s| store_result(i, string(s)))
+        }
     }
+}
+
+/// What is given each field, with its number from 0.
+type StoreField<'a> = &'a mut dyn FnMut(usize, &str) -> Result<(), String>;
+
+// These two stand apart, so that splitting by FS stays the small loop it is.
+
+/// Splits `record` by gawk's FPAT.
+#[inline(never)]
+fn split_by_content(
+    record: &str,
+    pattern: &ContentPattern,
+    store: StoreField<'_>,
+) -> Result<(), String> {
+    pattern.fields(record, store)
+}
+
+/// Splits `record` by gawk's FIELDWIDTHS.
+#[inline(never)]
+fn split_by_widths(
+    record: &str,
+    widths: &[FieldWidth],
+    store: StoreField<'_>,
+) -> Result<(), String> {
+    let mut rest = record;
+    for (i, field) in widths.iter().enumerate() {
+        // A record that ends before a field has not got it; one that ends in what is
+        // skipped before it has it empty, as in gawk.
+        if rest.is_empty() {
+            break;
+        }
+        let (_, after) = split_at_char(rest, field.skip);
+        let (text, after) = split_at_char(after, field.width);
+        store(i, text)?;
+        rest = after;
+    }
+    Ok(())
 }
 
 /// The separators `split_record` found between the fields of `record`, by gawk's index
@@ -137,6 +249,8 @@ pub(crate) fn field_separators(
             let count = record.chars().count();
             separators.extend((1..count).map(|index| (index, String::new())));
         }
+        // `split` goes by FS or by a separator of its own, never by these.
+        FieldSeparator::Content(_) | FieldSeparator::Widths(_) => {}
     }
     separators
 }
@@ -177,6 +291,8 @@ pub(crate) struct Record {
     #[expect(clippy::vec_box)]
     fields: RefCell<Vec<Box<AwkValueRef>>>,
     pub(crate) last_field: RefCell<usize>,
+    /// Whether `$0` was ever given a value: in BEGIN it may not have been.
+    is_set: Cell<bool>,
 }
 
 impl Record {
@@ -280,6 +396,7 @@ impl Record {
         *fields[0].get_mut() = AwkValue::field_ref(record.clone(), 0);
         *self.record.get_mut() = record.into();
         *self.last_field.get_mut() = last_field;
+        self.is_set.set(true);
         Ok(())
     }
 
@@ -294,6 +411,7 @@ impl Record {
         if last_field > Self::MAX_FIELDS {
             return Err("too many fields".to_string());
         }
+        self.is_set.set(true);
         let previous_last_field = *self.last_field.borrow();
         let last_field = if truncate_fields {
             // NF was assigned: the record now has exactly `last_field` fields.
@@ -355,6 +473,7 @@ impl Record {
     /// (RS = "") also separates fields at newlines.
     pub(crate) unsafe fn recompute_fields(&self, global_env: &mut GlobalEnv) -> Result<(), String> {
         let record_str = self.read_field(0).scalar_to_string(&global_env.convfmt)?;
+        self.is_set.set(true);
         let previous_last_field = *self.last_field.borrow();
         let mut fields = self.fields.borrow_mut();
         let last_field = Self::fill_fields(
@@ -374,6 +493,21 @@ impl Record {
         *self.last_field.borrow()
     }
 
+    /// The type of field `index`, as gawk's `typeof` names it: one the record does not have
+    /// is unassigned, where its value alone is the null string.
+    pub(crate) fn field_type(&self, index: usize) -> &'static str {
+        let exists = if index == 0 {
+            self.is_set.get()
+        } else {
+            index <= self.get_last_field()
+        };
+        if exists {
+            self.read_field(index).type_name()
+        } else {
+            "unassigned"
+        }
+    }
+
     /// Test-only accessor returning a clone of field `index`.
     #[cfg(test)]
     pub(crate) fn field(&self, index: usize) -> AwkValue {
@@ -389,6 +523,7 @@ impl Default for Record {
             record: String::new().into(),
             fields: RefCell::new(fields),
             last_field: 0.into(),
+            is_set: Cell::new(false),
         }
     }
 }

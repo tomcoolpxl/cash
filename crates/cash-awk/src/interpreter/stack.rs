@@ -612,6 +612,19 @@ impl<'i, 's> Stack<'i, 's> {
         })
     }
 
+    /// The type of what is on top of the stack, popped, as gawk's `typeof` names it. What
+    /// has no type yet is left without one.
+    pub(crate) fn pop_type_name(&mut self) -> Result<&'static str, String> {
+        let mut val = self.pop().ok_or_else(|| "empty stack".to_string())?;
+        if let StackValue::ArrayElementRef(element) = &val {
+            let ptr = self.element_ptr(element)?;
+            // SAFETY: the element is in the variable's array, which outlives the reference.
+            return Ok(unsafe { &*ptr }.type_name());
+        }
+        // SAFETY: as in `pop_scalar_value`.
+        Ok(unsafe { val.value_ref()? }.type_name())
+    }
+
     /// What local `index` holds when it is an element of a caller's array, a parameter
     /// given a subarray or an element with no type yet (`f(a[1])`).
     pub(crate) fn local_element(&self, index: usize) -> Option<ArrayElementRef> {

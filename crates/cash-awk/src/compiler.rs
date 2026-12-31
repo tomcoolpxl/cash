@@ -24,7 +24,7 @@ use pest::iterators::{Pair, Pairs};
 use pest::pratt_parser::{Assoc, Op, PrattParser};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -247,6 +247,46 @@ static BUILTIN_FUNCTIONS: LazyLock<HashMap<Rule, BuiltinFunctionInfo>> = LazyLoc
                 function: BuiltinFunction::Gensub,
                 min_args: 3,
                 max_args: 4,
+            },
+        ),
+        (
+            Rule::strtonum,
+            BuiltinFunctionInfo {
+                function: BuiltinFunction::StrToNum,
+                min_args: 1,
+                max_args: 1,
+            },
+        ),
+        (
+            Rule::strftime,
+            BuiltinFunctionInfo {
+                function: BuiltinFunction::Strftime,
+                min_args: 0,
+                max_args: 3,
+            },
+        ),
+        (
+            Rule::mktime,
+            BuiltinFunctionInfo {
+                function: BuiltinFunction::Mktime,
+                min_args: 1,
+                max_args: 2,
+            },
+        ),
+        (
+            Rule::systime,
+            BuiltinFunctionInfo {
+                function: BuiltinFunction::Systime,
+                min_args: 0,
+                max_args: 0,
+            },
+        ),
+        (
+            Rule::typeof_fn,
+            BuiltinFunctionInfo {
+                function: BuiltinFunction::TypeOf,
+                min_args: 1,
+                max_args: 1,
             },
         ),
     ])
@@ -556,6 +596,12 @@ fn parse_float(val: &str) -> Option<f64> {
     .map(|(value, _)| value)
 }
 
+/// A number's text as CONVFMT gives it at its default, by which gawk tells whether two
+/// cases of a `switch` are the same.
+fn constant_text(number: f64) -> Rc<str> {
+    crate::interpreter::number_text(number).as_str().into()
+}
+
 /// Turn the instructions that read a variable, a field or an array element into those
 /// that take a reference to it. Fails with `message` at `span` for anything else,
 /// which cannot be assigned to: `sub(/a/, "b", length)` or `1 in 2`.
@@ -627,6 +673,44 @@ fn changes_nothing(opcode: &OpCode) -> bool {
 
 /// The message for an operand that should be an lvalue and is not.
 const NOT_AN_LVALUE: &str = "operand should be an lvalue";
+
+/// Whether a jump in `opcodes` lands just past them.
+fn jumps_to_end(opcodes: &[OpCode]) -> bool {
+    let lands_at_end = |index: usize, offset: i32| {
+        isize::try_from(offset)
+            .ok()
+            .and_then(|offset| index.checked_add_signed(offset))
+            == Some(opcodes.len())
+    };
+    opcodes
+        .iter()
+        .enumerate()
+        .any(|(index, opcode)| match opcode {
+            OpCode::Jump(offset)
+            | OpCode::JumpIfFalse(offset)
+            | OpCode::JumpIfTrue(offset)
+            | OpCode::AdvanceIterOrJump(offset) => lands_at_end(index, *offset),
+            _ => false,
+        })
+}
+
+/// Makes the argument of `typeof` say what it is, not only its value, and gives the
+/// function to call with it: an element is referred to, as it may have no type yet, and a
+/// field is named by its number. A `? :` that ends in one of them is a value.
+fn type_of_argument(argument: &mut Instructions) -> BuiltinFunction {
+    if jumps_to_end(&argument.opcodes) {
+        return BuiltinFunction::TypeOf;
+    }
+    match argument.opcodes.last_mut() {
+        Some(last @ OpCode::IndexArrayGetValue) => *last = OpCode::IndexArrayGetArgument,
+        Some(last @ OpCode::GetField) => {
+            *last = OpCode::AsNumber;
+            return BuiltinFunction::TypeOfField;
+        }
+        _ => {}
+    }
+    BuiltinFunction::TypeOf
+}
 
 /// Makes an argument that reads an element refer to it as a subarray, for a builtin that
 /// fills it: `split(s, a[1])`.
@@ -894,8 +978,11 @@ impl Instructions {
     }
 }
 
+/// The jumps out of a loop, or out of a `switch`, still to be given their target.
 #[derive(Default)]
 struct LoopStubs {
+    /// A `switch`, which `break` ends and `continue` passes through.
+    is_switch: bool,
     break_stubs: Vec<usize>,
     continue_stubs: Vec<usize>,
 }
@@ -985,6 +1072,14 @@ impl Default for Compiler {
             (
                 "IGNORECASE".to_string(),
                 GlobalName::SpecialVar(SpecialVar::IgnoreCase as u32),
+            ),
+            (
+                "FPAT".to_string(),
+                GlobalName::SpecialVar(SpecialVar::Fpat as u32),
+            ),
+            (
+                "FIELDWIDTHS".to_string(),
+                GlobalName::SpecialVar(SpecialVar::FieldWidths as u32),
             ),
         ]);
         Compiler {
@@ -1084,8 +1179,67 @@ impl Compiler {
         Ok(argc as u16)
     }
 
+    /// The regex constant `ere`, with its slashes, and the text between them.
+    fn compile_ere(&self, ere: &Pair<Rule>) -> Result<(Regex, String), PestError> {
+        // One slash off each end: `/a\//` ends in an escaped one.
+        let text = ere.as_str();
+        let text = text.strip_prefix('/').unwrap_or(text);
+        let text = text.strip_suffix('/').unwrap_or(text);
+        let text = join_continued_lines(text);
+        // What is wrong with the regex is gawk's error, after which it goes on
+        // parsing; an empty regex stands in for it meanwhile.
+        let made = Regex::new(&translate_ere_escapes(&text));
+        // gawk's warnings, for an escape it has no meaning for.
+        for warning in crate::regex::take_warnings() {
+            self.deferred_errors.borrow_mut().push(gawk_error(
+                GAWK_WARNING,
+                ere.as_span().start_pos(),
+                &warning,
+            ));
+        }
+        let regex = match made {
+            Ok(regex) => regex,
+            Err(error) => {
+                self.deferred_errors.borrow_mut().push(gawk_error(
+                    GAWK_ERROR,
+                    ere.as_span().start_pos(),
+                    &format!("{error}: /{text}/"),
+                ));
+                Regex::new("").map_err(|e| pest_error_from_span(ere.as_span(), e))?
+            }
+        };
+        Ok((regex, text.into_owned()))
+    }
+
+    /// Pushes gawk's strongly typed regex, `@/re/`, as a value.
+    fn compile_typed_ere(&self, typed: Pair<Rule>) -> Result<Instructions, PestError> {
+        let line_col = typed.line_col();
+        let (regex, text) = self.compile_ere(&first_child(typed))?;
+        let index = self.push_constant(Constant::Regex(Rc::new(regex.with_source(&text))));
+        Ok(Instructions::from_instructions_and_line_col(
+            vec![OpCode::PushEre(index)],
+            line_col,
+        ))
+    }
+
+    /// The text of a string constant, its escapes made.
+    fn compile_string(&self, string: Pair<Rule>) -> Result<Rc<str>, PestError> {
+        let span = string.as_span();
+        let text = escape_string_contents(first_child(string).as_str())
+            .map_err(|e| pest_error_from_span(span, e))?;
+        for warning in take_escape_warnings() {
+            self.deferred_errors.borrow_mut().push(gawk_error(
+                GAWK_WARNING,
+                span.start_pos(),
+                &warning,
+            ));
+        }
+        Ok(text)
+    }
+
     fn map_primary(&self, primary: Pair<Rule>, locals: &LocalMap) -> Result<Expr, PestError> {
         match primary.as_rule() {
+            Rule::typed_ere => Ok(Expr::new(ExprKind::Regex, self.compile_typed_ere(primary)?)),
             // An assignment after a comparison, a match, `&&` or `||`: `a || b = 1`.
             Rule::assigned | Rule::print_assigned => {
                 let mut instructions = Instructions::default();
@@ -1117,34 +1271,7 @@ impl Compiler {
                 Ok(Expr::new(ExprKind::Number, instructions))
             }
             Rule::ere => {
-                // One slash off each end: `/a\//` ends in an escaped one.
-                let text = primary.as_str();
-                let text = text.strip_prefix('/').unwrap_or(text);
-                let text = text.strip_suffix('/').unwrap_or(text);
-                let text = join_continued_lines(text);
-                let ere = translate_ere_escapes(&text);
-                // What is wrong with the regex is gawk's error, after which it goes on
-                // parsing; an empty regex stands in for it meanwhile.
-                let made = Regex::new(&ere);
-                // gawk's warnings, for an escape it has no meaning for.
-                for warning in crate::regex::take_warnings() {
-                    self.deferred_errors.borrow_mut().push(gawk_error(
-                        GAWK_WARNING,
-                        primary.as_span().start_pos(),
-                        &warning,
-                    ));
-                }
-                let regex = match made {
-                    Ok(regex) => regex,
-                    Err(error) => {
-                        self.deferred_errors.borrow_mut().push(gawk_error(
-                            GAWK_ERROR,
-                            primary.as_span().start_pos(),
-                            &format!("{error}: /{text}/"),
-                        ));
-                        Regex::new("").map_err(|e| pest_error_from_span(primary.as_span(), e))?
-                    }
-                };
+                let (regex, _) = self.compile_ere(&primary)?;
                 let index = self.push_constant(Constant::Regex(Rc::new(regex)));
                 Ok(Expr::new(
                     ExprKind::Regex,
@@ -1169,18 +1296,8 @@ impl Compiler {
                 .with_constant(Some(num)))
             }
             Rule::string => {
-                let span = primary.as_span();
                 let string_line_col = primary.line_col();
-                let str = escape_string_contents(first_child(primary).as_str())
-                    .map_err(|e| pest_error_from_span(span, e))?;
-                for warning in take_escape_warnings() {
-                    self.deferred_errors.borrow_mut().push(gawk_error(
-                        GAWK_WARNING,
-                        span.start_pos(),
-                        &warning,
-                    ));
-                }
-                let index = self.push_constant(Constant::String(str));
+                let index = self.push_constant(Constant::String(self.compile_string(primary)?));
                 Ok(Expr::new(
                     ExprKind::String,
                     Instructions::from_instructions_and_line_col(
@@ -1307,22 +1424,26 @@ impl Compiler {
                 if let Some(arg) = ere_argument.and_then(|i| args.get_mut(i)) {
                     self.ere_operand(arg);
                 }
-                if (fn_info.min_args..=fn_info.max_args).contains(&argc) {
-                    let (mut instructions, argc) = normalize_builtin_function_arguments(
-                        fn_info.function,
-                        args,
-                        span,
-                        line_col,
-                    )?;
-                    instructions.push(
-                        OpCode::CallBuiltin {
-                            function: fn_info.function,
-                            argc,
-                        },
-                        line_col,
-                    );
+                let has_parentheses = span.as_str().trim_end().ends_with(')');
+                // gawk's syntax error; `rand` and others of awk's own go without here.
+                let needs_parentheses = matches!(
+                    fn_info.function,
+                    BuiltinFunction::Strftime | BuiltinFunction::Systime
+                );
+                if (fn_info.min_args..=fn_info.max_args).contains(&argc)
+                    && (has_parentheses || !needs_parentheses)
+                {
+                    let function = match args.first_mut() {
+                        Some(arg) if fn_info.function == BuiltinFunction::TypeOf => {
+                            type_of_argument(arg)
+                        }
+                        _ => fn_info.function,
+                    };
+                    let (mut instructions, argc) =
+                        normalize_builtin_function_arguments(function, args, span, line_col)?;
+                    instructions.push(OpCode::CallBuiltin { function, argc }, line_col);
                     Ok(Expr::new(ExprKind::Number, instructions))
-                } else if !span.as_str().trim_end().ends_with(')') {
+                } else if !has_parentheses {
                     // Only `length` goes without parentheses; gawk's caret is under what
                     // follows the name.
                     Err(gawk_error(GAWK_CARET, span.end_pos(), "syntax error"))
@@ -1966,6 +2087,10 @@ impl Compiler {
         instructions: &mut Instructions,
         locals: &LocalMap,
     ) -> Result<(), PestError> {
+        if expr.as_rule() == Rule::typed_ere {
+            instructions.extend(self.compile_typed_ere(expr)?);
+            return Ok(());
+        }
         let expr = first_child(expr);
         match expr.as_rule() {
             Rule::assignment | Rule::print_assignment => {
@@ -2411,6 +2536,130 @@ impl Compiler {
         Ok(())
     }
 
+    /// The constant of a `case`, and whether it is a regex, which the value is matched
+    /// against rather than compared with. gawk's error for a number or a string that an
+    /// earlier case has: `seen` holds the text of each.
+    fn compile_case_value(
+        &self,
+        value: Pair<Rule>,
+        seen: &mut HashSet<Rc<str>>,
+    ) -> Result<(u32, bool), PestError> {
+        let start = value.as_span().start_pos();
+        let mut parts = value.into_inner();
+        let first = parts.child();
+        let (constant, text) = match first.as_rule() {
+            Rule::ere => {
+                let (regex, _) = self.compile_ere(&first)?;
+                return Ok((self.push_constant(Constant::Regex(Rc::new(regex))), true));
+            }
+            Rule::typed_ere => {
+                let (regex, _) = self.compile_ere(&first_child(first))?;
+                return Ok((self.push_constant(Constant::Regex(Rc::new(regex))), true));
+            }
+            Rule::string => {
+                let text = self.compile_string(first)?;
+                (Constant::String(text.clone()), text)
+            }
+            Rule::sign | Rule::number => {
+                let negative = first.as_str() == "-";
+                let number = parts.next().unwrap_or(first);
+                let size = parse_float(number.as_str()).ok_or_else(|| {
+                    pest_error_from_span(number.as_span(), "invalid number".to_string())
+                })?;
+                let number = if negative { -size } else { size };
+                (Constant::Number(number), constant_text(number))
+            }
+            _ => not_in_grammar(&first, "case"),
+        };
+        if !seen.insert(text.clone()) {
+            self.deferred_errors.borrow_mut().push(gawk_error(
+                GAWK_ERROR,
+                start,
+                &format!("duplicate case values in switch body: {text}"),
+            ));
+        }
+        Ok((self.push_constant(constant), false))
+    }
+
+    /// gawk's `switch`: the value is compared with each case in turn, the ones after
+    /// `default` too, then the bodies follow one another, so that one without a `break`
+    /// runs on into the next. The value is off the stack before a body runs, so a `break`,
+    /// a `continue` or a `return` in it leaves nothing behind.
+    fn compile_switch(
+        &mut self,
+        switch: Pair<Rule>,
+        instructions: &mut Instructions,
+        locals: &LocalMap,
+    ) -> Result<(), PestError> {
+        let line_col = switch.line_col();
+        let mut cases = switch.into_inner();
+        self.compile_expr(cases.child(), instructions, locals)?;
+        // A value of its own: an array is an error, with no case to compare it with too.
+        instructions.push(OpCode::AsValue, line_col);
+
+        let mut seen = HashSet::new();
+        // The body of each case, and the jump to it; none for the default.
+        let mut bodies: Vec<(Pair<Rule>, Option<usize>)> = Vec::new();
+        for case in cases {
+            let line_col = case.line_col();
+            let mut parts = case.into_inner();
+            let label = parts.child();
+            if label.as_rule() == Rule::default_label {
+                if bodies.iter().any(|(_, jump)| jump.is_none()) {
+                    self.deferred_errors.borrow_mut().push(gawk_error(
+                        GAWK_ERROR,
+                        label.as_span().start_pos(),
+                        "duplicate `default' detected in switch body",
+                    ));
+                }
+                bodies.push((parts.child(), None));
+                continue;
+            }
+            let (constant, is_ere) = self.compile_case_value(label, &mut seen)?;
+            let (push, compare) = if is_ere {
+                (OpCode::PushEre(constant), OpCode::Match)
+            } else {
+                (OpCode::PushConstant(constant), OpCode::Eq)
+            };
+            for opcode in [
+                OpCode::Dup,
+                push,
+                compare,
+                // Over the two below.
+                OpCode::JumpIfFalse(3),
+                OpCode::Pop,
+                OpCode::Invalid,
+            ] {
+                instructions.push(opcode, line_col);
+            }
+            bodies.push((parts.child(), Some(instructions.len() - 1)));
+        }
+        instructions.push(OpCode::Pop, line_col);
+        let default_jump = instructions.len();
+        instructions.push(OpCode::Invalid, line_col);
+
+        self.loop_stack.push(LoopStubs {
+            is_switch: true,
+            ..LoopStubs::default()
+        });
+        let mut default_start = None;
+        for (body, jump) in bodies {
+            let start = instructions.len();
+            match jump {
+                Some(jump) => instructions.opcodes[jump] = OpCode::Jump(distance(jump, start)),
+                None => default_start = Some(start),
+            }
+            self.compile_action(body, instructions, locals)?;
+        }
+        let end = instructions.len();
+        instructions.opcodes[default_jump] =
+            OpCode::Jump(distance(default_jump, default_start.unwrap_or(end)));
+        for stub in self.loop_stack.pop().unwrap_or_default().break_stubs {
+            instructions.opcodes[stub] = OpCode::Jump(distance(stub, end));
+        }
+        Ok(())
+    }
+
     fn compile_action(
         &mut self,
         action: Pair<Rule>,
@@ -2435,6 +2684,7 @@ impl Compiler {
             Rule::t_while => self.compile_while(stmt, instructions, locals),
             Rule::t_for => self.compile_for(stmt, instructions, locals),
             Rule::t_foreach => self.compile_for_each(stmt, instructions, locals),
+            Rule::t_switch => self.compile_switch(stmt, instructions, locals),
             Rule::ut_if => self.compile_if(stmt, instructions, locals),
             Rule::ut_while => self.compile_while(stmt, instructions, locals),
             Rule::ut_for => self.compile_for(stmt, instructions, locals),
@@ -2477,13 +2727,20 @@ impl Compiler {
                 }
             }
             Rule::continue_stmt => {
-                if let Some(loop_stubs) = self.loop_stack.last_mut() {
+                let mut enclosing = self.loop_stack.iter_mut().rev();
+                if let Some(loop_stubs) = enclosing.find(|stubs| !stubs.is_switch) {
                     loop_stubs.continue_stubs.push(instructions.len());
                     instructions.push(OpCode::Invalid, stmt.line_col());
                     Ok(())
                 } else {
+                    // In a `switch` gawk writes it once.
+                    let mark = if self.loop_stack.is_empty() {
+                        GAWK_TWICE
+                    } else {
+                        GAWK_ERROR
+                    };
                     self.deferred_errors.borrow_mut().push(gawk_error(
-                        GAWK_TWICE,
+                        mark,
                         stmt.as_span().start_pos(),
                         "`continue' is not allowed outside a loop",
                     ));
@@ -2666,25 +2923,9 @@ impl Compiler {
         // code, and the caller's statements after the call were skipped, or the program
         // ended (shdoc's handle_description, 2026-10-31): a jump that lands at the end
         // needs a return there as much as a body without one does.
-        let end = instructions.len();
-        let lands_at_end = |index: usize, offset: i32| {
-            isize::try_from(offset)
-                .ok()
-                .and_then(|offset| index.checked_add_signed(offset))
-                == Some(end)
-        };
-        let jumps_to_end = instructions
-            .opcodes
-            .iter()
-            .enumerate()
-            .any(|(index, opcode)| match opcode {
-                OpCode::Jump(offset)
-                | OpCode::JumpIfFalse(offset)
-                | OpCode::JumpIfTrue(offset)
-                | OpCode::AdvanceIterOrJump(offset) => lands_at_end(index, *offset),
-                _ => false,
-            });
-        if jumps_to_end || !matches!(instructions.opcodes.last(), Some(OpCode::Return)) {
+        if jumps_to_end(&instructions.opcodes)
+            || !matches!(instructions.opcodes.last(), Some(OpCode::Return))
+        {
             let name_line_col = name.line_col();
             instructions.push(OpCode::PushUninitializedScalar, name_line_col);
             instructions.push(OpCode::Return, name_line_col);

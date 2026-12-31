@@ -15,7 +15,9 @@ use io::{
 };
 use rand::rngs::SmallRng;
 use rand::{RngExt as _, SeedableRng};
-use record::{FieldSeparator, FieldsState, Record, ere_escape_char, record_index};
+use record::{
+    FieldSeparator, FieldsState, Record, ere_escape_char, parse_field_widths, record_index,
+};
 use stack::{
     ArrayIterator, ExecutionResult, Place, Stack, StackMemory, StackValue, compare_op, numeric_op,
 };
@@ -40,7 +42,7 @@ fn escape_string_contents(value: &str) -> Result<Rc<str>, String> {
 use crate::program::{
     Action, BuiltinFunction, Constant, Function, OpCode, Pattern, Program, SpecialVar,
 };
-use crate::regex::Regex;
+use crate::regex::{ContentPattern, Regex};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write;
@@ -57,6 +59,7 @@ pub(crate) use io::{flush_stdout, strerror};
 mod record;
 mod stack;
 mod string;
+mod time;
 mod value;
 
 #[cfg(test)]
@@ -178,6 +181,13 @@ pub(crate) fn compare_text(a: &str, b: &str, fold: bool) -> std::cmp::Ordering {
     }
 }
 
+/// `number` as a string, with CONVFMT at its default.
+pub(crate) fn number_text(number: f64) -> String {
+    AwkValue::from(number)
+        .scalar_to_string("%.6g")
+        .map_or_default(|text| text.to_string())
+}
+
 pub(crate) fn is_integer(num: f64) -> bool {
     num.is_finite() && num.fract() == 0.0
 }
@@ -214,6 +224,10 @@ pub(crate) fn is_numeric_string(text: &str) -> bool {
 struct GlobalEnv {
     convfmt: AwkString,
     fs: FieldSeparator,
+    /// What splits records instead of FS: FPAT or FIELDWIDTHS, when it was assigned after
+    /// FS was. Made when the variable is assigned, so that a record split by FS costs no
+    /// more than a look at this. `split` with two arguments goes by FS all the same.
+    instead_of_fs: Option<FieldSeparator>,
     ofs: AwkString,
     ors: AwkString,
     ofmt: AwkString,
@@ -243,7 +257,16 @@ impl GlobalEnv {
             SpecialVar::Convfmt => self.convfmt = as_string(value)?,
             SpecialVar::Fs => {
                 self.fs = as_string(value)?.try_into()?;
+                self.instead_of_fs = None;
                 self.paragraph_fs_cache = None;
+            }
+            SpecialVar::Fpat => {
+                let pattern = ContentPattern::new(&as_string(value)?)?;
+                self.instead_of_fs = Some(FieldSeparator::Content(pattern));
+            }
+            SpecialVar::FieldWidths => {
+                let widths = parse_field_widths(&as_string(value)?)?;
+                self.instead_of_fs = Some(FieldSeparator::Widths(widths));
             }
             SpecialVar::Ofmt => self.ofmt = as_string(value)?,
             SpecialVar::Ofs => self.ofs = as_string(value)?,
@@ -278,6 +301,7 @@ impl Default for GlobalEnv {
         Self {
             convfmt: AwkString::from("%.6g"),
             fs: FieldSeparator::Default,
+            instead_of_fs: None,
             ofs: AwkString::from(" "),
             ors: AwkString::from("\n"),
             ofmt: AwkString::from("%.6g"),
@@ -297,8 +321,11 @@ impl GlobalEnv {
     /// Returns the effective FS for the current record. In paragraph mode
     /// (RS=""), newline is always a field separator per POSIX, so the FS is
     /// combined with `\n`. The result is cached and only recomputed when
-    /// FS or RS changes.
+    /// FS or RS changes. A newline is nothing special to FPAT and FIELDWIDTHS, as in gawk.
     fn effective_fs(&mut self) -> Result<&FieldSeparator, String> {
+        if let Some(instead) = &self.instead_of_fs {
+            return Ok(instead);
+        }
         if !matches!(self.rs, RecordSeparator::Null) {
             return Ok(&self.fs);
         }
@@ -306,7 +333,10 @@ impl GlobalEnv {
             return Ok(cached);
         }
         let combined = match &self.fs {
-            FieldSeparator::Default | FieldSeparator::Null => None,
+            FieldSeparator::Default
+            | FieldSeparator::Null
+            | FieldSeparator::Content(_)
+            | FieldSeparator::Widths(_) => None,
             FieldSeparator::Char(c) => {
                 let escaped = ere_escape_char(*c as char);
                 let pattern = format!("\n|{}", escaped);
@@ -361,6 +391,8 @@ struct Interpreter {
     read_pipes: ReadPipes,
     rand_seed: u64,
     rng: SmallRng,
+    /// The time zone of the last time function, with the TZ it is of.
+    zone: Option<time::NamedZone>,
     /// The program's file and the line of the instruction that ran last, for an error
     /// met outside the program's code; none before any has run.
     last_location: Option<(Rc<str>, u32)>,
@@ -595,6 +627,30 @@ impl Interpreter {
                 .find(|&s| s != 0)
                 .unwrap_or(0)
         }
+    }
+
+    /// The zone of the time functions: UTC, or the one TZ names. TZ is ENVIRON's, as in
+    /// gawk, where a program may assign it; the zone is made again only when it changed.
+    fn time_zone(&mut self, utc: bool) -> Result<&cash_win32::zone::Zone, String> {
+        if utc {
+            return Ok(time::utc());
+        }
+        let environ = self.globals[SpecialVar::Environ as usize].get();
+        // SAFETY: a global's cell lives as long as the interpreter, and nothing else refers
+        // to ENVIRON's array while a time function runs.
+        let environ = unsafe { &mut *environ };
+        let tz = match &mut environ.value {
+            AwkValueVariant::Array(array) => match array.existing_value("TZ") {
+                Some(value) => Some(value.clone().scalar_to_string("%.6g")?.to_string()),
+                None => None,
+            },
+            _ => None,
+        };
+        let zone = match self.zone.take() {
+            Some(zone) if zone.tz == tz => zone,
+            _ => time::NamedZone::new(tz),
+        };
+        Ok(&self.zone.insert(zone).zone)
     }
 
     /// Increment a special counter global (NR or FNR) by one, keeping its
@@ -866,6 +922,41 @@ impl Interpreter {
                 self.rand_seed = seed;
                 self.rng = SmallRng::seed_from_u64(self.rand_seed);
             }
+            BuiltinFunction::TypeOfField => {
+                let index = record_index(stack.pop_scalar_value()?.scalar_as_f64())?;
+                stack.push_value(record.field_type(index))?;
+            }
+            BuiltinFunction::Strftime => {
+                let utc = argc == 3 && stack.pop_scalar_value()?.scalar_as_bool();
+                let when = if argc >= 2 {
+                    // A cast drops the fraction, and what is out of range has no date.
+                    stack.pop_scalar_value()?.scalar_as_f64() as i64
+                } else {
+                    time::now()
+                };
+                let format = if argc >= 1 {
+                    stack
+                        .pop_scalar_value()?
+                        .scalar_to_string(&global_env.convfmt)?
+                } else {
+                    AwkString::from(time::DEFAULT_FORMAT)
+                };
+                let text = time::strftime(&format, when, self.time_zone(utc)?);
+                stack.push_value(text)?;
+            }
+            BuiltinFunction::Mktime => {
+                let utc = argc == 2 && stack.pop_scalar_value()?.scalar_as_bool();
+                let date = stack
+                    .pop_scalar_value()?
+                    .scalar_to_string(&global_env.convfmt)?;
+                let zone = if utc {
+                    None
+                } else {
+                    Some(self.time_zone(false)?)
+                };
+                stack.push_value(time::mktime(&date, zone).unwrap_or(-1) as f64)?;
+            }
+            BuiltinFunction::Systime => stack.push_value(time::now() as f64)?,
             other => fields_state = call_simple_builtin(other, argc, stack, global_env)?,
         }
         Ok(fields_state)
@@ -1573,6 +1664,10 @@ impl Interpreter {
             .into_ref(AwkRefType::SpecialGlobalVar(SpecialVar::Subsep));
         *globals[SpecialVar::IgnoreCase as usize].get_mut() =
             AwkValue::from(0.0).into_ref(AwkRefType::SpecialGlobalVar(SpecialVar::IgnoreCase));
+        *globals[SpecialVar::Fpat as usize].get_mut() = AwkValue::from("[^[:space:]]+")
+            .into_ref(AwkRefType::SpecialGlobalVar(SpecialVar::Fpat));
+        *globals[SpecialVar::FieldWidths as usize].get_mut() =
+            AwkValue::from("").into_ref(AwkRefType::SpecialGlobalVar(SpecialVar::FieldWidths));
 
         Self {
             globals,
@@ -1584,6 +1679,7 @@ impl Interpreter {
             read_pipes: ReadPipes::default(),
             rand_seed: 0,
             rng: SmallRng::seed_from_u64(0),
+            zone: None,
             last_location: None,
         }
     }

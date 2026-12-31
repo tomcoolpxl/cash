@@ -14,6 +14,7 @@ rust-version.workspace = true
 [dependencies]
 cash-win32 = { workspace = true }
 clap = { workspace = true, features = ["derive"] }
+jiff = { workspace = true }
 pest = "2.9.2"
 pest_derive = "2.9.2"
 lexical = { version = "7", features = ["format"] }
