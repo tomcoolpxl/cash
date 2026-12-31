@@ -2922,11 +2922,15 @@ fn test_regex_errors_are_gnu_seds() {
             &["-E", "s/*a/b/"][..],
             "7: Invalid preceding regular expression",
         ),
+        // A repeated repetition is refused only so, since GNU sed 4.10.
         (
-            &["s/a*\\{2\\}/b/"][..],
+            &["--posix", "s/a*\\{2\\}/b/"][..],
             "12: Invalid preceding regular expression",
         ),
-        (&["s/a**/b/"][..], "8: Invalid preceding regular expression"),
+        (
+            &["--posix", "s/a**/b/"][..],
+            "8: Invalid preceding regular expression",
+        ),
         (&["s/\\(a\\)\\2/b/"][..], "12: Invalid back reference"),
         (&["-E", "s/(a)\\2/b/"][..], "10: Invalid back reference"),
         (&["s/[b-a]/b/"][..], "10: Invalid range end"),

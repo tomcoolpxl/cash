@@ -1,9 +1,10 @@
 # source: https://ftp.gnu.org/gnu/gawk/gawk-5.4.0.tar.gz (`test/`: the `.awk`, `.in` and `.ok` files of the tests `gawk-tests/tests.txt` names, and `COPYING`, unchanged, as the fixture directory `gawk-tests`)
 # desc: gawk 5.4.0's own test suite: the tests of its BASIC, UNIX and GAWK_EXT groups that its Makefile runs as `awk -f NAME.awk [< NAME.in]` with no option and that cash's awk passes, each run as the Makefile runs it (the C locale, or en_US.UTF-8 where the Makefile asks for it) and compared with the output gawk expects, with the program named awk as both shells run it; PASS or FAIL for each, with the difference
 # timeout: 300
-# The tests left out are gawk's own extensions cash's awk has none of (typeof, @/regex/
-# constants, @indirect calls, namespaces, @include, |& coprocesses, patsplit, strtonum,
-# mktime, strftime, switch, FPAT, FIELDWIDTHS, SYMTAB, FUNCTAB, PROCINFO, RT, ERRNO, the
+# The tests left out are of gawk's own extensions: those cash's awk had none of on
+# 2026-10-31 (typeof, @/regex/ constants, strtonum, mktime, strftime, switch, FPAT and
+# FIELDWIDTHS, all there since 2026-12-31) and those it still has not (@indirect calls,
+# namespaces, @include, |& coprocesses, patsplit, SYMTAB, FUNCTAB, PROCINFO, RT, ERRNO, the
 # lint warnings, hexadecimal and octal constants in a program, \u escapes, positional
 # printf arguments, gawk's random sequence), the tests the Makefile runs with an option
 # or by a rule of its own, and the ones that differ only in a diagnostic's wording, in the

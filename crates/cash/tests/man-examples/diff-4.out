@@ -1,9 +1,13 @@
-Files a/f and b/f differ
-Only in a: only
+#ifndef NEW
+int size = 8;
+#else /* NEW */
+int size = 16;
+#endif /* NEW */
+int n;
 --- status 1
---- file a/f
-x
---- file a/only
-z
---- file b/f
-y
+--- file new.c
+int size = 16;
+int n;
+--- file old.c
+int size = 8;
+int n;

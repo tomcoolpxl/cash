@@ -12,9 +12,9 @@
 //! thread of it waits inside a driver that cannot be interrupted, so a `df` that asked the
 //! floppy itself would print its table and then hang at its exit, and the shell with it. A
 //! drive whose disk can go bad is asked by a process of its own, the helper: this exe as
-//! `df` again, with [`ASK_VAR`] naming the drive, whose answer is one line on its standard
-//! output. It holds nothing of `df`'s (`crate::spawn::spawn_detached_answering`), so `df`
-//! leaves it behind when it is late.
+//! `df` again, with `CASH_DF_ASK_DRIVE` naming the drive, whose answer is one line on its
+//! standard output. It holds nothing of `df`'s
+//! (`crate::spawn::spawn_detached_answering`), so `df` leaves it behind when it is late.
 
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read as _, Write as _};
