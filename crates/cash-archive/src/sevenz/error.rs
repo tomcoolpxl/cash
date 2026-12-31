@@ -43,6 +43,8 @@ pub enum Error {
         /// Actual required memory in KB.
         actaul_kb: usize,
     },
+    /// The header's entries need more memory than there is, or than the caller allowed.
+    OutOfMemory,
     /// Password required for encrypted archive.
     PasswordRequired,
     /// Feature or operation not supported.

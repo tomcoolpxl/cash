@@ -836,13 +836,19 @@ fn open_7z(mut file: Source, password: Option<&str>) -> Result<Opened, OpenFailu
     let len = file.seek(SeekFrom::End(0)).map_err(OpenFailure::Io)?;
     file.seek(SeekFrom::Start(0)).map_err(OpenFailure::Io)?;
     let pw = password.map_or_else(Password::empty, Password::from);
-    let archive = match sevenz::Archive::read(&mut file, &pw) {
+    // No more than half the memory there is for the header: a small archive can name
+    // millions of entries.
+    let memory = cash_win32::memory::counts().map_or(u64::MAX, |m| m.physical_available / 2);
+    let archive = match sevenz::Archive::read_within(&mut file, &pw, memory) {
         Ok(archive) => archive,
         Err(sevenz::Error::PasswordRequired) if password.is_none() => {
             return Err(OpenFailure::PasswordNeeded);
         }
         Err(sevenz::Error::PasswordRequired | sevenz::Error::MaybeBadPassword(_)) => {
             return Err(OpenFailure::WrongPassword);
+        }
+        Err(sevenz::Error::OutOfMemory) => {
+            return Err(OpenFailure::Io(io::ErrorKind::OutOfMemory.into()));
         }
         Err(sevenz::Error::Truncated) => {
             return Err(OpenFailure::NotArchive {

@@ -21,6 +21,27 @@ struct MadeDir {
     member: Member,
 }
 
+/// A symbolic link that points out of its directory, made once everything else is out,
+/// with an empty file in its place until then: GNU tar's `delayed_link`.
+///
+/// Made at once, a link `d` to a directory elsewhere took the archive's next member,
+/// `d/file`, there, where Windows lets links be made.
+pub(super) struct DelayedLink {
+    path: PathBuf,
+    target: String,
+    /// The link as the messages name it.
+    shown: String,
+    /// The empty file: another at its path came later in the archive, and stays.
+    placeholder: cash_win32::fs::FileInfo,
+}
+
+/// Whether a link's target is absolute or goes up: what GNU tar delays.
+fn leaves_its_directory(target: &str) -> bool {
+    target.starts_with(['/', '\\'])
+        || target.as_bytes().get(1) == Some(&b':')
+        || target.split(['/', '\\']).any(|part| part == "..")
+}
+
 /// `path` joined with a member's `/`-separated name.
 fn join(base: &Path, name: &[u8]) -> PathBuf {
     let text = String::from_utf8_lossy(name);
@@ -151,6 +172,8 @@ impl<SE: cash_core::ShellExtensions> Tar<'_, SE> {
                 _ => {}
             }
         }
+        // Before the times: a link made in a directory changes its time.
+        self.make_delayed_links()?;
         for dir in made.iter().rev() {
             if !self.options.touch {
                 if let Some(modified) = system_time(dir.member.mtime) {
@@ -407,6 +430,11 @@ impl<SE: cash_core::ShellExtensions> Tar<'_, SE> {
                 if existing.is_some() {
                     let _ = unix::remove_even_read_only(&path);
                 }
+                // A second name for a link yet to be made is a link of its own.
+                if let Some(link) = self.delayed.iter().find(|l| l.path == target_path) {
+                    let target = link.target.clone();
+                    return self.delay_link(path, target, shown);
+                }
                 if let Err(e) = unix::hard_link(&target_path, &path) {
                     let quoted = String::from_utf8_lossy(&target).into_owned();
                     return self.error(&format!(
@@ -422,27 +450,70 @@ impl<SE: cash_core::ShellExtensions> Tar<'_, SE> {
                 if existing.is_some() {
                     let _ = unix::remove_even_read_only(&path);
                 }
-                let resolved = path
-                    .parent()
-                    .map_or_else(|| PathBuf::from(&target), |p| p.join(&target));
-                let link_kind = if is_dir(&resolved) {
-                    unix::LinkKind::Dir
-                } else {
-                    unix::LinkKind::File
-                };
-                let windows_target = target.replace('/', "\\");
-                if let Err(e) = unix::symlink(Path::new(&windows_target), &path, link_kind) {
-                    return self.error(&format!(
-                        "{shown}: Cannot create symlink to '{target}': {}",
-                        strerror(&e)
-                    ));
+                if !self.options.absolute_names && leaves_its_directory(&target) {
+                    return self.delay_link(path, target, shown);
                 }
-                Ok(())
+                self.make_symlink(&path, &target, &shown)
             }
             Kind::Char | Kind::Block | Kind::Fifo => {
                 self.error(&format!("{shown}: Cannot mknod: Operation not permitted"))
             }
         }
+    }
+
+    /// A symbolic link at `path`, or the error Windows gives where it allows none.
+    fn make_symlink(&mut self, path: &Path, target: &str, shown: &str) -> Result<(), Fatal> {
+        let resolved = path
+            .parent()
+            .map_or_else(|| PathBuf::from(target), |p| p.join(target));
+        let kind = if is_dir(&resolved) {
+            unix::LinkKind::Dir
+        } else {
+            unix::LinkKind::File
+        };
+        let windows_target = target.replace('/', "\\");
+        if let Err(e) = unix::symlink(Path::new(&windows_target), path, kind) {
+            return self.error(&format!(
+                "{shown}: Cannot create symlink to '{target}': {}",
+                strerror(&e)
+            ));
+        }
+        Ok(())
+    }
+
+    /// Puts an empty file where a link is to be made: [`DelayedLink`].
+    fn delay_link(&mut self, path: PathBuf, target: String, shown: String) -> Result<(), Fatal> {
+        let made = fs::File::create_new(&path)
+            .map(drop)
+            .and_then(|()| cash_win32::fs::file_info(&path));
+        match made {
+            Ok(placeholder) => {
+                self.delayed.push(DelayedLink {
+                    path,
+                    target,
+                    shown,
+                    placeholder,
+                });
+                Ok(())
+            }
+            Err(e) => self.error(&format!(
+                "{shown}: Cannot create symlink to '{target}': {}",
+                strerror(&e)
+            )),
+        }
+    }
+
+    /// Makes the links held back, each where its empty file still is.
+    pub(super) fn make_delayed_links(&mut self) -> Result<(), Fatal> {
+        for link in std::mem::take(&mut self.delayed) {
+            let is_placeholder = cash_win32::fs::file_info(&link.path).is_ok_and(|now| {
+                (now.volume, now.index) == (link.placeholder.volume, link.placeholder.index)
+            });
+            if is_placeholder && fs::remove_file(&link.path).is_ok() {
+                self.make_symlink(&link.path, &link.target, &link.shown)?;
+            }
+        }
+        Ok(())
     }
 
     fn set_file_times(&self, path: &Path, member: &Member) {

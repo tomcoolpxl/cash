@@ -126,6 +126,8 @@ struct Tar<'a, SE: cash_core::ShellExtensions> {
     bytes: u64,
     /// The directory `--one-top-level` puts every member under.
     top_level: Option<Vec<u8>>,
+    /// The symbolic links to make once everything else is out.
+    delayed: Vec<list::DelayedLink>,
 }
 
 impl<SE: cash_core::ShellExtensions> Tar<'_, SE> {
@@ -721,13 +723,18 @@ fn run<SE: cash_core::ShellExtensions>(
         ugs_width: 19,
         bytes: 0,
         top_level: None,
+        delayed: Vec::new(),
     };
     let outcome = tar.refusals().and_then(|()| match op {
         Op::Create => tar.create(),
         Op::Append | Op::Update => tar.append(op == Op::Update),
         Op::Catenate => tar.catenate(),
         Op::Delete => tar.delete(),
-        Op::List | Op::Extract | Op::Diff | Op::TestLabel => tar.read_archive(op),
+        Op::List | Op::Extract | Op::Diff | Op::TestLabel => {
+            let read = tar.read_archive(op);
+            // A run that stopped half way makes the links it came to, as GNU tar does.
+            tar.make_delayed_links().and(read)
+        }
     });
     match outcome {
         Ok(()) => {

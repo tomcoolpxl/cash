@@ -402,6 +402,26 @@ fn written_with_directories_after(first: ArchiveEntry) -> Archive {
     Archive::read(&mut Cursor::new(&bytes), &Password::empty()).unwrap()
 }
 
+/// A header's entries are counted against the memory they take, not only against its
+/// bytes: 1.3 KB of archive named two million of them, and took 1 GB.
+#[test]
+fn a_header_that_needs_more_memory_than_allowed_is_refused() {
+    let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    for i in 0..5000 {
+        writer.push_empty(ArchiveEntry::new_directory(&format!("dir{i:04}")));
+    }
+    let bytes = writer.finish().unwrap().into_inner();
+    let read = |memory| {
+        Archive::read_within(&mut Cursor::new(&bytes), &Password::empty(), memory)
+            .map(|archive| archive.files.len())
+    };
+    assert_eq!(read(4 << 20).unwrap(), 5000);
+    // Room for the header's 100 KB, not for what it says.
+    assert!(matches!(read(1 << 20), Err(Error::OutOfMemory)));
+    // Not even room for the header.
+    assert!(matches!(read(50 << 10), Err(Error::OutOfMemory)));
+}
+
 #[test]
 fn directories_after_the_last_empty_file_or_anti_item_keep_their_names() {
     let archive = written_with_directories_after(ArchiveEntry::new_file("empty.txt"));

@@ -105,24 +105,66 @@ fn put(header: &mut [u8; 512], at: usize, bytes: &[u8]) {
         .copy_from_slice(bytes);
 }
 
-/// An archive of one symbolic link, `l` to `a.txt`, as GNU tar writes one.
-fn symlink_archive() -> Vec<u8> {
+/// A member's header as GNU tar writes one: `kind` is `0` for a file of `size` bytes, `1`
+/// for a hard link and `2` for a symbolic one, both to `link`.
+fn header(name: &str, kind: u8, link: &str, size: usize) -> [u8; 512] {
     let mut header = [0_u8; 512];
-    put(&mut header, 0, b"l");
+    put(&mut header, 0, name.as_bytes());
     put(&mut header, 100, b"0000777\0");
     put(&mut header, 108, b"0000000\0");
     put(&mut header, 116, b"0000000\0");
-    put(&mut header, 124, b"00000000000\0");
+    put(&mut header, 124, format!("{size:011o}\0").as_bytes());
     put(&mut header, 136, b"00000000000\0");
     put(&mut header, 148, b"        ");
-    put(&mut header, 156, b"2");
-    put(&mut header, 157, b"a.txt");
+    put(&mut header, 156, &[kind]);
+    put(&mut header, 157, link.as_bytes());
     put(&mut header, 257, b"ustar  \0");
     let sum: u32 = header.iter().map(|b| u32::from(*b)).sum();
     put(&mut header, 148, format!("{sum:06o}\0 ").as_bytes());
-    let mut archive = header.to_vec();
+    header
+}
+
+/// An archive of one symbolic link, `l` to `a.txt`.
+fn symlink_archive() -> Vec<u8> {
+    let mut archive = header("l", b'2', "a.txt", 0).to_vec();
     archive.resize(512 * 20, 0);
     archive
+}
+
+/// A link that points out of its directory is made once everything else is out, as GNU
+/// tar makes it: made at once, where Windows allows links, it took the member after it,
+/// `d/planted`, out of the directory the archive was extracted in.
+#[test]
+fn a_member_does_not_go_through_a_link_the_archive_made() {
+    let scratch = Scratch::new("tar-planted");
+    let outside = scratch.join("outside");
+    let absolute = outside.to_str().expect("a path in Unicode").to_owned();
+    for (n, target) in ["../outside", absolute.as_str()].into_iter().enumerate() {
+        std::fs::create_dir_all(&outside).expect("a directory");
+        let mut archive = header("d", b'2', target, 0).to_vec();
+        archive.extend(header("d/planted", b'0', "", 0));
+        archive.extend(header("same", b'1', "d", 0));
+        archive.extend(header("after", b'0', "", 0));
+        archive.resize(512 * 20, 0);
+        std::fs::write(scratch.join("p.tar"), archive).expect("the archive");
+        let out = run_in(
+            scratch.path(),
+            &format!("mkdir out{n}; tar -xf p.tar -C out{n}; echo \"rc=$?\"; ls -A outside out{n}"),
+        );
+        // `d` and `same` are there only where Windows allows links.
+        let listed = out.stdout.replace("\nd\nsame", "");
+        assert_eq!(
+            listed,
+            format!("rc=2\nout{n}:\nafter\n\noutside:"),
+            "{}",
+            out.stderr
+        );
+        assert!(
+            out.stderr.contains("tar: d/planted: Cannot open: "),
+            "{}",
+            out.stderr
+        );
+    }
 }
 
 /// A symbolic link is listed with its target, and made where Windows allows one

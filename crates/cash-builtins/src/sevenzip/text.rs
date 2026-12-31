@@ -7,6 +7,9 @@ use cash_core::timefmt::Zone;
 
 /// Windows' own words for an error, as 7-Zip's `MyFormatMessage` gives them.
 pub(super) fn system_message(error: &io::Error) -> String {
+    if error.kind() == io::ErrorKind::OutOfMemory {
+        return "Can't allocate required memory".to_owned();
+    }
     let text = error.to_string();
     match text.find(" (os error ") {
         Some(at) => text.get(..at).unwrap_or_default().to_owned(),

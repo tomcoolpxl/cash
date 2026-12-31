@@ -1,5 +1,5 @@
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     fs::File,
     io,
     io::{Read, Seek, SeekFrom, Write},
@@ -211,6 +211,23 @@ impl Archive {
     /// }
     /// ```
     pub fn read<R: Read + Seek>(reader: &mut R, password: &Password) -> Result<Self, Error> {
+        Self::read_within(reader, password, u64::MAX)
+    }
+
+    /// [`Self::read`], refusing with [`Error::OutOfMemory`] a header whose entries would
+    /// take more than `memory` bytes.
+    ///
+    /// A header is itself compressed, so an archive of 1.3 KB can name two million entries,
+    /// and one of 25 KB fill the machine's memory.
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::read`].
+    pub fn read_within<R: Read + Seek>(
+        reader: &mut R,
+        password: &Password,
+        memory: u64,
+    ) -> Result<Self, Error> {
         let reader_len = reader.seek(SeekFrom::End(0))?;
         reader.seek(SeekFrom::Start(0))?;
 
@@ -243,9 +260,9 @@ impl Archive {
         };
         let mut archive = if header_valid {
             let start_header = Self::read_start_header(reader, start_header_crc)?;
-            Self::init_archive(reader, start_header, password, true, 1)
+            Self::init_archive(reader, start_header, password, true, 1, memory)
         } else {
-            Self::try_to_locate_end_header(reader, reader_len, password, 1)
+            Self::try_to_locate_end_header(reader, reader_len, password, 1, memory)
         }?;
         archive.version = (version_major, version_minor);
         Ok(archive)
@@ -276,7 +293,7 @@ impl Archive {
     fn read_header<R: Read + Seek>(
         header: &mut R,
         archive: &mut Self,
-        limit: usize,
+        limit: &Limit,
     ) -> Result<(), Error> {
         let mut nid = header.read_u8()?;
         if nid == K_ARCHIVE_PROPERTIES {
@@ -306,7 +323,7 @@ impl Archive {
         Ok(())
     }
 
-    fn read_archive_properties<R: Read + Seek>(header: &mut R, limit: usize) -> Result<(), Error> {
+    fn read_archive_properties<R: Read + Seek>(header: &mut R, limit: &Limit) -> Result<(), Error> {
         let mut nid = header.read_u8()?;
         while nid != K_END {
             // Bound the skip length against the buffer: an unbounded value cast to `i64`
@@ -335,6 +352,7 @@ impl Archive {
         reader_len: u64,
         password: &Password,
         thread_count: u32,
+        memory: u64,
     ) -> Result<Self, Error> {
         let not_found = || Error::other("Start header corrupt and unable to guess end header");
 
@@ -366,7 +384,7 @@ impl Archive {
             next_header_size,
             next_header_crc: 0,
         };
-        Self::init_archive(reader, start_header, password, false, thread_count)
+        Self::init_archive(reader, start_header, password, false, thread_count, memory)
     }
 
     fn init_archive<R: Read + Seek>(
@@ -375,6 +393,7 @@ impl Archive {
         password: &Password,
         verify_crc: bool,
         thread_count: u32,
+        memory: u64,
     ) -> Result<Self, Error> {
         // Bound the declared next-header size against the actual file length before allocating.
         let reader_len = reader.seek(SeekFrom::End(0))?;
@@ -430,9 +449,12 @@ impl Archive {
                 reader,
                 &mut archive,
                 password,
-                next_header_size_int,
+                &Limit::new(next_header_size_int, memory),
                 thread_count,
             )?;
+            // The entries parsed from the decoded header are counted beside it below; it is
+            // checked before it is decoded, as it is held whole.
+            Limit::new(buf_size, memory).take(buf_size, 1)?;
             // Read the decoded header lazily. `take` caps the read at the declared unpack
             // size, and `read_to_end` grows the buffer only with decoded data. `read_to_end`
             // grows a buffer past its starting capacity first with an infallible allocation
@@ -465,10 +487,11 @@ impl Archive {
         // of bytes in the header buffer, since every counted element consumes at least
         // one header byte. This kills the "tiny file declares a huge count" OOM vector
         // without rejecting any legitimate archive.
-        let header_len_bound = header.len();
+        let limit = Limit::new(header.len(), memory);
+        limit.take(header.len(), 1)?;
         let mut header = std::io::Cursor::new(&mut header);
         if nid == K_HEADER {
-            Self::read_header(&mut header, &mut archive, header_len_bound)?;
+            Self::read_header(&mut header, &mut archive, &limit)?;
         } else {
             return Err(Error::other("Broken or unsupported archive: no Header"));
         }
@@ -489,7 +512,7 @@ impl Archive {
         reader: &'r mut RI,
         archive: &mut Self,
         password: &Password,
-        limit: usize,
+        limit: &Limit,
         thread_count: u32,
     ) -> Result<(Box<dyn Read + 'r>, usize), Error> {
         Self::read_streams_info(header, archive, limit)?;
@@ -542,7 +565,7 @@ impl Archive {
     fn read_streams_info<R: Read>(
         header: &mut R,
         archive: &mut Self,
-        limit: usize,
+        limit: &Limit,
     ) -> Result<(), Error> {
         let mut nid = header.read_u8()?;
         if nid == K_PACK_INFO {
@@ -570,13 +593,14 @@ impl Archive {
     fn read_files_info<R: Read + Seek>(
         header: &mut R,
         archive: &mut Self,
-        limit: usize,
+        limit: &Limit,
     ) -> Result<(), Error> {
         let num_files = bounded_count(
             read_variable_u64(header)?,
             limit,
             "num files exceeds the available input",
         )?;
+        limit.take(num_files, FILE_MEMORY)?;
         let mut files: Vec<ArchiveEntry> = try_vec(num_files, ArchiveEntry::default())?;
 
         let mut is_empty_stream: Option<BitSet> = None;
@@ -866,7 +890,7 @@ impl Archive {
     fn read_pack_info<R: Read>(
         header: &mut R,
         archive: &mut Self,
-        limit: usize,
+        limit: &Limit,
     ) -> Result<(), Error> {
         archive.pack_pos = read_variable_u64(header)?;
         let num_pack_streams = bounded_count(
@@ -874,6 +898,7 @@ impl Archive {
             limit,
             "num pack streams exceeds the available input",
         )?;
+        limit.take(num_pack_streams, PACK_STREAM_MEMORY)?;
         let mut nid = header.read_u8()?;
         if nid == K_SIZE {
             archive.pack_sizes = try_vec(num_pack_streams, 0u64)?;
@@ -903,7 +928,7 @@ impl Archive {
     fn read_unpack_info<R: Read>(
         header: &mut R,
         archive: &mut Self,
-        limit: usize,
+        limit: &Limit,
     ) -> Result<(), Error> {
         let nid = header.read_u8()?;
         if nid != K_FOLDER {
@@ -914,11 +939,12 @@ impl Archive {
             limit,
             "num blocks exceeds the available input",
         )?;
+        limit.take(num_blocks, BLOCK_MEMORY)?;
 
         archive
             .blocks
             .try_reserve_exact(num_blocks)
-            .map_err(|_| Error::other("cannot allocate the blocks"))?;
+            .map_err(|_| Error::OutOfMemory)?;
         let external = header.read_u8()?;
         if external != 0 {
             return Err(Error::ExternalUnsupported);
@@ -937,7 +963,7 @@ impl Archive {
             // `total_output_streams` is bounded in `read_block`, but clamp the eager
             // reservation to `limit` as well so it can never over-allocate.
             let tos = block.total_output_streams;
-            block.unpack_sizes = try_with_capacity(tos.min(limit))?;
+            block.unpack_sizes = try_with_capacity(tos.min(limit.count))?;
             for _ in 0..tos {
                 block.unpack_sizes.push(read_variable_u64(header)?);
             }
@@ -966,7 +992,7 @@ impl Archive {
     fn read_sub_streams_info<R: Read>(
         header: &mut R,
         archive: &mut Self,
-        limit: usize,
+        limit: &Limit,
     ) -> Result<(), Error> {
         for block in &mut archive.blocks {
             block.num_unpack_sub_streams = 1;
@@ -986,13 +1012,14 @@ impl Archive {
                 // Each sub-stream still consumes header bytes downstream, so the running
                 // total stays bounded by `limit`; reject anything larger up front.
                 total_unpack_streams += num_streams;
-                if total_unpack_streams > limit {
+                if total_unpack_streams > limit.count {
                     return Err(Error::other("total unpack streams exceeds available input"));
                 }
             }
             nid = header.read_u8()?;
         }
 
+        limit.take(total_unpack_streams, SUB_STREAM_MEMORY)?;
         let mut sub_streams_info = SubStreamsInfo {
             unpack_sizes: try_vec(total_unpack_streams, 0)?,
             has_crc: try_bit_set(total_unpack_streams)?,
@@ -1075,7 +1102,7 @@ impl Archive {
         Ok(())
     }
 
-    fn read_block<R: Read>(header: &mut R, limit: usize) -> Result<Block, Error> {
+    fn read_block<R: Read>(header: &mut R, limit: &Limit) -> Result<Block, Error> {
         let mut block = Block::default();
 
         let num_coders = bounded_count(
@@ -1086,6 +1113,7 @@ impl Archive {
         if num_coders > MAX_BLOCK_CODERS {
             return Err(Error::other("Block has too many coders"));
         }
+        limit.take(num_coders, size_of::<Coder>())?;
         let mut coders = try_with_capacity(num_coders)?;
         let mut total_in_streams: u64 = 0;
         let mut total_out_streams: u64 = 0;
@@ -1122,7 +1150,7 @@ impl Archive {
             total_out_streams = total_out_streams
                 .checked_add(coder.num_out_streams)
                 .ok_or_else(|| Error::other("coder stream counts exceed available input"))?;
-            if total_in_streams > limit as u64 || total_out_streams > limit as u64 {
+            if total_in_streams > limit.count as u64 || total_out_streams > limit.count as u64 {
                 return Err(Error::other("coder stream counts exceed available input"));
             }
             if total_in_streams > MAX_BLOCK_IN_STREAMS {
@@ -1223,6 +1251,49 @@ impl Archive {
     }
 }
 
+/// What a file named in the header takes in memory: its entry, its name's allocation, its
+/// place in the stream map, and what the caller keeps of it (cash's `7z` 500 bytes in all).
+const FILE_MEMORY: usize = 4 * size_of::<ArchiveEntry>();
+
+/// What a block takes, its coders apart: itself, the four small vectors it holds, and its
+/// places in the stream map.
+const BLOCK_MEMORY: usize = 2 * size_of::<Block>();
+
+/// What a packed stream takes: its size, its CRC and its offset, and a CRC's flag.
+const PACK_STREAM_MEMORY: usize = 3 * size_of::<u64>() + 1;
+
+/// What a sub-stream takes: its size and its CRC, twice while read, and a CRC's flag.
+const SUB_STREAM_MEMORY: usize = 3 * size_of::<u64>() + 1;
+
+/// What a header may declare: how many of anything, and how much memory all of it may take.
+struct Limit {
+    /// The bytes of the header: see [`bounded_count`].
+    count: usize,
+    /// The bytes of memory left of what the caller allowed.
+    memory: Cell<u64>,
+}
+
+impl Limit {
+    const fn new(count: usize, memory: u64) -> Self {
+        Self {
+            count,
+            memory: Cell::new(memory),
+        }
+    }
+
+    /// Takes the memory of `count` things of `size` bytes each, before they are allocated.
+    fn take(&self, count: usize, size: usize) -> Result<(), Error> {
+        let wanted = (count as u64).saturating_mul(size as u64);
+        let left = self
+            .memory
+            .get()
+            .checked_sub(wanted)
+            .ok_or(Error::OutOfMemory)?;
+        self.memory.set(left);
+        Ok(())
+    }
+}
+
 /// Validates an attacker-controlled count/size decoded from the header against an upper
 /// bound derived from the input (the number of bytes in the header buffer).
 ///
@@ -1234,8 +1305,8 @@ impl Archive {
 /// The `error` message is static. Memory can be exhausted when the count is rejected, and an
 /// error must not allocate.
 #[inline]
-fn bounded_count(value: u64, limit: usize, error: &'static str) -> Result<usize, Error> {
-    if value > limit as u64 {
+fn bounded_count(value: u64, limit: &Limit, error: &'static str) -> Result<usize, Error> {
+    if value > limit.count as u64 {
         return Err(Error::other(error));
     }
     Ok(value as usize)
@@ -1249,7 +1320,7 @@ fn bounded_count(value: u64, limit: usize, error: &'static str) -> Result<usize,
 fn try_with_capacity<T>(capacity: usize) -> Result<Vec<T>, Error> {
     let mut vec = Vec::new();
     vec.try_reserve_exact(capacity)
-        .map_err(|_| Error::other("cannot allocate header entries"))?;
+        .map_err(|_| Error::OutOfMemory)?;
     Ok(vec)
 }
 
@@ -1264,7 +1335,7 @@ fn try_vec<T: Clone>(len: usize, value: T) -> Result<Vec<T>, Error> {
 /// Allocates a bit set of `bit_count` bits for a count from the archive header. Returns an
 /// error when the bits exceed the address space or the allocator fails.
 fn try_bit_set(bit_count: usize) -> Result<BitSet, Error> {
-    BitSet::try_with_capacity(bit_count).map_err(|_| Error::other("cannot allocate a bit set"))
+    BitSet::try_with_capacity(bit_count).map_err(|_| Error::OutOfMemory)
 }
 
 fn read_variable_u64<R: Read>(reader: &mut R) -> io::Result<u64> {
@@ -1353,7 +1424,7 @@ impl<R: Read> Iterator for NamesReader<'_, R> {
             if self.cache.len() == self.cache.capacity()
                 && self.cache.try_reserve(self.cache.len().max(16)).is_err()
             {
-                return Some(Err(Error::other("cannot allocate an entry name")));
+                return Some(Err(Error::OutOfMemory));
             }
             self.cache.push(u);
         }
@@ -1372,7 +1443,7 @@ fn utf16_to_string(units: &[u16]) -> Result<String, Error> {
     }
     let mut name = String::new();
     name.try_reserve_exact(len)
-        .map_err(|_| Error::other("cannot allocate an entry name"))?;
+        .map_err(|_| Error::OutOfMemory)?;
     name.extend(char::decode_utf16(units.iter().copied()).flatten());
     Ok(name)
 }
