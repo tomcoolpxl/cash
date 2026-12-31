@@ -1366,6 +1366,118 @@ Also in 1.27.0: "directory", never "folder", everywhere (the user); a `case` of 
 options matched without a regular expression per pattern, which held the release when
 the ansi case timed out under load; `croot`'s top line keeping its mode in sight.
 
+## The phase after 2.9.0
+
+Picked by the user on 2026-12-31, from the overview of what was open.
+
+- **The machine PATH has an entry with a stray quote** (2026-12-30): `C:\Program Files
+  (x86)\Windows Kits\10\Microsoft Application Virtualization\Sequencer"`, from the
+  Windows SDK. Go splits PATH honouring quotes, so every entry after it is lost to a Go
+  program: VHS said ffmpeg was not installed. `scripts/render-demos.ps1` now drops quotes
+  from PATH entries. The quote itself was removed from the machine PATH on 2026-12-30
+  (backup in `~/machine-path-backup-2026-12-30.txt`). Not checked: what cash's own PATH
+  search makes of an entry like it.
+  **Done (2026-12-31):** cmd and Git Bash search such an entry as if it had no quotes;
+  cash did not find it, and passed it on to the programs it starts. The quotes come off
+  where PATH is split, the one place every search of the process's own PATH goes
+  through.
+- **diff: upstream added `-D NAME`/`--ifdef=NAME`** (2026-12-21, reviewing uutils
+  diffutils to 6671f1b6: b7c64e2, bfced35): the merged file with `#ifdef NAME` around
+  each change. cash refuses the option ("not supported by cash's diff"); its printers
+  are cash's own rewrite, so it would be a printer of GNU's `ifdef.c` shape, with the
+  `--line-format` family beside it, rather than a port.
+  **Done (2026-12-31):** `-D NAME`, `--ifdef=NAME`, written from GNU diff's behaviour:
+  2,725 of 3,000 random pairs byte for byte, the other 275 through the diff engine's
+  other choice of changes (TODO.md).
+- **7z: sevenz-rust2 0.25.0 to 0.29.0's fixes not picked** (2026-12-21, read for the
+  #28 upstreams; only the two hang fixes of 8c99eb47b were picked and ported). To
+  compare with cash's own reader, writer and extraction, the first two before the rest,
+  being about safety: (1) extraction refusing an entry whose path passes a link or
+  junction already in the destination (619702eda; the same commit's name rules, a drive
+  prefix past the first part such as `a/C:x`, a colon, a trailing dot or space, a device
+  name, cash's `7z x` already has as 7-Zip's `Correct_PathPart`: `_` for each, checked
+  2026-12-21 in `sevenzip/extract.rs`); (2) the
+  memory limit covering the header's parsed counts of entries, blocks and sub-streams
+  (d181468ae); then the writer storing an encoded header's CRC in its block (9aff1a303,
+  cash's reader already checks it), a failed push restoring the writer's position
+  (576e3f178), and an entry whose data ends before its size or a sub-stream given to an
+  entry without a stream (8ce11e12f, f222e6d19, 0.25.0). Upstream's new API (limits,
+  progress, cancellation, block layout) is not cash's.
+  **Done (2026-12-31):** the first two, being about safety. The header is read within
+  half of the physical memory available: one of 35 KB that names sixty million entries
+  is refused in 0.3 s with 7-Zip's "Can't allocate required memory", status 2, where
+  7-Zip itself was stopped at 1.9 GB. An extraction through a link or junction that was
+  there before stays as 7-Zip does it. Links the archive itself plants: cash's 7z
+  refuses those that leave the destination, unzip makes its links last, rar skips them;
+  tar made them at once, and now makes one that is absolute or goes up only once
+  everything else is out, as GNU tar does. The rest is in TODO.md.
+- **sed: `b+?` and `b*+`** (2026-12-21, from the #28 research; the user's pick).
+  **Done (2026-12-31):** a repetition of a repetition is one inside the other, as in GNU
+  sed, where the engine read Perl's lazy and possessive ones. sed, grep and tar's
+  `--transform` share the translation. Met with it: a pattern with `|` lost the group of
+  a nested repetition, and `a\{1\}*` was refused without `--posix`.
+- **The bash3boilerplate corpus case fails locally, not in CI** (2026-12-21, 2.6.0 the
+  same): its templater runs `sed -e "s#\${VAR}#${!VAR}#g"` for every exported variable,
+  and here five end in a backslash (`AMDRMSDKPATH`, `SBT_HOME`, `VBOX_MSI_INSTALL_PATH`,
+  `PATH`, `PSModulePath`), so the closing `#` becomes `\#`. cash's run prints "sed: -e
+  expression #1, char 56: unterminated `s' command" and stops with status 1; Git Bash's,
+  with the same values, does not. Not looked into further: whether Git Bash's sed or
+  the corpus runner's environment for each shell makes the difference.
+  **Done (2026-12-31):** no sed difference: both seds give the same error for the same
+  script. The templater uses perl when there is one, and Git Bash always has
+  `/usr/bin/perl`; cash has none here, so its sed loop met the backslashes of the
+  Windows paths (`\7-Zip` names a group). The case turns them into slashes first.
+- **`df` with no arguments likely waits on a damaged floppy as `coolfetch` did**
+  (2026-12-19, found fixing `coolfetch`'s hang, docs/DONE.md): uucore's volume list
+  (`fsext/windows.rs`) walks every volume with `FindFirstVolumeW` and asks each with
+  `GetVolumeInformationW` and then its size, on the one thread, with no time limit, so a
+  USB floppy whose disk the driver keeps retrying should hold `df` for minutes. Not run
+  against the drive: it would have held the user's new terminals again. On Linux a
+  floppy is listed only once mounted; on Windows every drive letter is, so this is a
+  Windows difference. `coolfetch`'s fix (`sysinfo::disk_usages`, one thread a drive,
+  half a second in all) would carry over, with such a drive shown as not answering.
+  **Done (2026-12-31):** `df`, `cut` and `od` were taken from uutils 0.13.0 into
+  cash-uutils. The list of drives comes from calls that read no disk; `df FILE` asks
+  only the drive FILE is on; `df` asks all at once, waits two seconds, names one that
+  has not answered and lists the rest, status 1. A removable or disc drive is asked by a
+  process of its own, as Windows does not end a process with a thread inside such a
+  driver.
+- **Bundled `cut` and `od` write an error ahead of output they made before it**
+  (2026-12-21): `cut -c1-3 big nosuch big 2>&1` puts the error at line 198684 of
+  200001, `od -c` at 80385; GNU flushes its output before each error. Both hold their
+  output in a buffer of their own and flush it at the end; `head`, `tail`, `nl` and
+  `tac` are in order. Seen only with `2>&1`.
+  **Done (2026-12-31):** both write out what they have before an error, `od` up to its
+  last full row, as GNU's do.
+- **cash's awk has none of gawk's extensions that 146 of gawk's own tests use**
+  (2026-10-31, gawk's test suite as a corpus case, docs/DONE.md): typeof, `@/regex/`
+  constants, `@f()` indirect calls, namespaces, `@include`, `|&` coprocesses, patsplit,
+  strtonum, mktime, strftime, `switch`, FPAT, FIELDWIDTHS, SYMTAB, FUNCTAB, PROCINFO,
+  RT, ERRNO, the lint warnings, hexadecimal and octal constants in a program, `\u`
+  escapes, positional `printf` arguments; nor the options `--lint`, `--posix`,
+  `--re-interval`, `--traditional`, `--csv`, `-M`, `--debug`, `--pretty-print`,
+  `--non-decimal-data` and `--sandbox`. A script written for Git Bash's gawk that uses
+  one stops with "function `X' not defined" or a syntax error. Which are worth having
+  (FPAT, FIELDWIDTHS, strtonum, strftime and mktime, `switch` and `typeof` are the ones
+  scripts meet) is the user's call; each is a feature of its own.
+  **Done (2026-12-31):** the ones scripts meet: FPAT, FIELDWIDTHS, strtonum, strftime,
+  mktime (and systime), `switch`, `typeof`, and `@/re/` where gawk's grammar has it.
+  Learned by running gawk 5.4.2; the differences are in crates/cash-awk/README.md, what
+  is still not there in TODO.md.
+- The end of a `$(...)` is found twice, by the tokenizer and again by the word parser,
+  each with its own `case` scan; one scan shared by both would end the mismatches (none
+  known now). A syntax error in a backquoted substitution is said without Bash's
+  `command substitution:` before it.
+  **Done (2026-12-31):** there were some: `$(echo case x in)`, `${ echo a}b; }`, `${
+  echo {a,b}; }`, a here-document or a comment with a quote inside `${ ...; }`, a
+  comment with a `)` in a here-document's `$(...)`, and `$(cat <<E; (echo a)`. The
+  tokenizer has one scan that follows where a command begins (`command_scan.rs`), and
+  the word parser asks it. Met with it: a subscript inside a subscript (`a[b[1] + 1]=x`,
+  `${a[b[0] + b[1]]}`, `$[a[b[1]]]`, `([b[1]+1]=z)`) ended at the first `]`.
+- **ls sorts the directories named** (2026-12-31, met testing tar): `ls b a` listed
+  them in the order given, where GNU ls sorts them, by name or as `-t`, `-S` and the
+  others say. Fixed.
+
 ## Found along the way, done
 
 - **cash's `printf` writes a line's end in a write of its own** (found on 2026-10-09

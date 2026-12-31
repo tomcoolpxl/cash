@@ -24,7 +24,16 @@ for working through it. What is done, phases and findings, is in docs/DONE.md.
   Longer notes on a thing that stays open belong in `docs/open-issues.md`.
 
 ---
-## This phase (2026-12-21, after 2.5.6)
+## This phase (2026-12-31, after 2.9.0)
+
+Picked by the user on 2026-12-31, in this order, all in docs/DONE.md ("The phase after
+2.9.0"): quotes in a Windows PATH entry; `diff -D`; 7z's memory limit for a header, and
+links an archive plants; sed's repeated repetitions; the bash3boilerplate case; `df` with
+a drive that does not answer, and where `cut` and `od` say their errors; gawk's `FPAT`,
+`FIELDWIDTHS`, `strtonum`, `strftime`, `mktime`, `switch` and `typeof`; one scan for the
+end of a `$(...)`. What was found on the way is under "Found along the way".
+
+## The phase before (2026-12-21, after 2.5.6)
 
 Picked by the user from pick lists on 2026-12-21, in this order. Done so far, in
 docs/DONE.md: jiff 1.1.1, `read -N` in a C locale, `hash` under a relative `PATH`
@@ -249,10 +258,8 @@ unquoted by `set`, `printf %q` and `declare -p`, and `**/**` giving the director
 path. The rest, by theme:
 
 **Scripts refused that Bash runs (parser)**
-- The end of a `$(...)` is found twice, by the tokenizer and again by the word parser,
-  each with its own `case` scan; one scan shared by both would end the mismatches (none
-  known now). A syntax error in a backquoted substitution is said without Bash's
-  `command substitution:` before it.
+- A syntax error in a backquoted substitution is said without Bash's `command
+  substitution:` before it.
 - An unterminated `$(` in a here-document is said as "failed to parse word" (Bash:
   "unexpected EOF while looking for matching `)'").
 
@@ -455,13 +462,38 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
 
 ## Found along the way
 
-- **The machine PATH has an entry with a stray quote** (2026-12-30): `C:\Program Files
-  (x86)\Windows Kits\10\Microsoft Application Virtualization\Sequencer"`, from the
-  Windows SDK. Go splits PATH honouring quotes, so every entry after it is lost to a Go
-  program: VHS said ffmpeg was not installed. `scripts/render-demos.ps1` now drops quotes
-  from PATH entries. The quote itself was removed from the machine PATH on 2026-12-30
-  (backup in `~/machine-path-backup-2026-12-30.txt`). Not checked: what cash's own PATH
-  search makes of an entry like it.
+- **awk, met adding gawk's extensions** (2026-12-31), each compared with gawk 5.4.2:
+  `function f(p) { p = "x" } { f($1); print }` rebuilds `$0`, where gawk leaves the field
+  alone (older than the extensions); a `$0` built again from its fields that looks like a
+  number is one, where gawk has a string; `rand`, `srand` and `fflush` are taken without
+  their parentheses; `"+inf"+0 == "+inf"` is true; `PROCINFO["FS"]` is empty. Still not
+  there of gawk's own: `@f()` indirect calls, namespaces, `@include`, `|&`, patsplit,
+  SYMTAB, FUNCTAB, PROCINFO, RT, ERRNO, the lint warnings, hexadecimal and octal
+  constants in a program, `\u` escapes, positional `printf` arguments, and the options
+  `--lint`, `--posix`, `--re-interval`, `--traditional`, `--csv`, `-M`, `--debug`,
+  `--pretty-print`, `--non-decimal-data` and `--sandbox`.
+- **The gawk corpus case could take more of gawk's tests** (2026-12-31): those that use
+  the features added that day (`fpat8`, `fsfwfs` and their like) were left out of it.
+- **diff aligns some files another way than GNU's** (2026-12-31, 3,000 random pairs of
+  short files with many equal lines): 275 pairs gave another, also valid, set of changes.
+  With `-B` the status can differ by it: `a,"",b,c,d` against `a,b,"","",c,D` gives 1
+  under `-B -i`, where GNU's gives 0.
+- **sed takes the first alternative, GNU sed the longest match** (2026-12-31, random
+  patterns): `s/a|ab/X/` on `ab`, and groups repeated inside one another. The engine
+  is leftmost-first; GNU's is POSIX's leftmost-longest.
+- **The corpus test is slow on a busy machine** (2026-12-31): 353 s, one test for
+  every case, one after the other.
+- **7z: what is left of sevenz-rust2 0.25.0 to 0.29.0** (2026-12-21, for the #28
+  upstreams), after the two about safety: the writer storing an encoded header's CRC in
+  its block (9aff1a303, cash's reader already checks it), a failed push restoring the
+  writer's position (576e3f178), and an entry whose data ends before its size or a
+  sub-stream given to an entry without a stream (8ce11e12f, f222e6d19, 0.25.0).
+- **7z reads a header of many entries in more memory than 7-Zip** (2026-12-31): 963 MB
+  for two million entries, where 7-Zip needs 70 MB. A header that needs more than half
+  the memory available is refused.
+- **`df` was not run against a drive that hangs** (2026-12-31): its tests stand in for
+  one. The user's floppy, with the damaged disk in it, would show it: `df` should say the
+  drive does not answer after two seconds.
 - **render-demos.ps1 still asks for ttyd and chrome** (2026-12-30): VHS 2.0 runs the
   shell itself and draws the text, with no browser; the script's header and its check
   of tools describe VHS 0.12's needs.
@@ -472,29 +504,10 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   and whole, twice, those tests opened none, and so did 90 idle seconds. Not found:
   what made those. (The whole suite's windows, from the console and `kill` tests, were
   found and fixed the same day: docs/DONE.md.)
-- **The bash3boilerplate corpus case fails locally, not in CI** (2026-12-21, 2.6.0 the
-  same): its templater runs `sed -e "s#\${VAR}#${!VAR}#g"` for every exported variable,
-  and here five end in a backslash (`AMDRMSDKPATH`, `SBT_HOME`, `VBOX_MSI_INSTALL_PATH`,
-  `PATH`, `PSModulePath`), so the closing `#` becomes `\#`. cash's run prints "sed: -e
-  expression #1, char 56: unterminated `s' command" and stops with status 1; Git Bash's,
-  with the same values, does not. Not looked into further: whether Git Bash's sed or
-  the corpus runner's environment for each shell makes the difference.
 - **A program that asks on the console waits unseen under Claude Code** (2026-12-21):
   with the windowless console, a password prompt or `pause` from a program cash runs as
   Claude's Bash waits until the tool's timeout, as under Git Bash; before, its own
   console window showed the prompt. Noted, not fixable without a window.
-
-- **cash's awk has none of gawk's extensions that 146 of gawk's own tests use**
-  (2026-10-31, gawk's test suite as a corpus case, docs/DONE.md): typeof, `@/regex/`
-  constants, `@f()` indirect calls, namespaces, `@include`, `|&` coprocesses, patsplit,
-  strtonum, mktime, strftime, `switch`, FPAT, FIELDWIDTHS, SYMTAB, FUNCTAB, PROCINFO,
-  RT, ERRNO, the lint warnings, hexadecimal and octal constants in a program, `\u`
-  escapes, positional `printf` arguments; nor the options `--lint`, `--posix`,
-  `--re-interval`, `--traditional`, `--csv`, `-M`, `--debug`, `--pretty-print`,
-  `--non-decimal-data` and `--sandbox`. A script written for Git Bash's gawk that uses
-  one stops with "function `X' not defined" or a syntax error. Which are worth having
-  (FPAT, FIELDWIDTHS, strtonum, strftime and mktime, `switch` and `typeof` are the ones
-  scripts meet) is the user's call; each is a feature of its own.
 
 - **No scheduled tasks** (the user, 2026-10-23): an elevated step, such as a samply or
   wpr profile, stays one the user runs by hand (`sudo pwsh -File ...`); a task with
@@ -544,43 +557,14 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   `shutdown_flag` between them would end it within a piece; that means taking
   lzma-rust2 (20.5k lines) in as cash's own, as crossterm was (`[patch.crates-io]`).
 
-- **`df` with no arguments likely waits on a damaged floppy as `coolfetch` did**
-  (2026-12-19, found fixing `coolfetch`'s hang, docs/DONE.md): uucore's volume list
-  (`fsext/windows.rs`) walks every volume with `FindFirstVolumeW` and asks each with
-  `GetVolumeInformationW` and then its size, on the one thread, with no time limit, so a
-  USB floppy whose disk the driver keeps retrying should hold `df` for minutes. Not run
-  against the drive: it would have held the user's new terminals again. On Linux a
-  floppy is listed only once mounted; on Windows every drive letter is, so this is a
-  Windows difference. `coolfetch`'s fix (`sysinfo::disk_usages`, one thread a drive,
-  half a second in all) would carry over, with such a drive shown as not answering.
 - **sed: upstream's newer cases that still differ from GNU sed** (2026-12-21, from the
   #28 research, rerun after the four picked fixes; the cases and both outputs are in the
   session's scratch directory, `upstreams/sed/result-after.txt`): 38 cases from 14
-  uutils sed commits. The one with wrong results: `-E 's/b+?/X/'` replaces lazily, where
-  GNU's ERE reads `+?` as two greedy quantifiers (dfb0564c, cab1c6ef, 12 cases). The
-  rest are mistakes GNU refuses and cash runs (`s/[:alpha:]/X/`, 0be62b4e; `//Ip`,
+  uutils sed commits. The one with wrong results, `-E 's/b+?/X/'` (dfb0564c, cab1c6ef,
+  12 cases), was fixed on 2026-12-31. The rest are mistakes GNU refuses and cash runs (`s/[:alpha:]/X/`, 0be62b4e; `//Ip`,
   16965a7f), `--posix` strictness (4d438d13, 53d3df05, 6135bebc, ce791636, e95445c1),
   odd escapes (`\c\\` 606a5848, `\c` at a line end adf2b010, `\d513` dfe6d21e, a digit
   as the `s` delimiter 5b8b9246) and line numbers past 2^64 (3376f227).
-- **diff: upstream added `-D NAME`/`--ifdef=NAME`** (2026-12-21, reviewing uutils
-  diffutils to 6671f1b6: b7c64e2, bfced35): the merged file with `#ifdef NAME` around
-  each change. cash refuses the option ("not supported by cash's diff"); its printers
-  are cash's own rewrite, so it would be a printer of GNU's `ifdef.c` shape, with the
-  `--line-format` family beside it, rather than a port.
-- **7z: sevenz-rust2 0.25.0 to 0.29.0's fixes not picked** (2026-12-21, read for the
-  #28 upstreams; only the two hang fixes of 8c99eb47b were picked and ported). To
-  compare with cash's own reader, writer and extraction, the first two before the rest,
-  being about safety: (1) extraction refusing an entry whose path passes a link or
-  junction already in the destination (619702eda; the same commit's name rules, a drive
-  prefix past the first part such as `a/C:x`, a colon, a trailing dot or space, a device
-  name, cash's `7z x` already has as 7-Zip's `Correct_PathPart`: `_` for each, checked
-  2026-12-21 in `sevenzip/extract.rs`); (2) the
-  memory limit covering the header's parsed counts of entries, blocks and sub-streams
-  (d181468ae); then the writer storing an encoded header's CRC in its block (9aff1a303,
-  cash's reader already checks it), a failed push restoring the writer's position
-  (576e3f178), and an entry whose data ends before its size or a sub-stream given to an
-  entry without a stream (8ce11e12f, f222e6d19, 0.25.0). Upstream's new API (limits,
-  progress, cancellation, block layout) is not cash's.
 - **reedline: fixes up to 0.54.0 not picked, to check against cash** (2026-12-21, read
   for the #28 upstreams; #1338, #1236, #1264 and #1280 were ported). #1377, clearing the
   console's virtual terminal input flag a program left set, cash already does before
@@ -594,11 +578,6 @@ What the phases now in docs/DONE.md left open, each where its phase says more. N
   `capitalize-word` change the case from the cursor to the end of the word (or of the
   next one, from a blank), so `hELLO` with the cursor on `E` gives `hEllo` under Alt-C
   where cash gives `Hello`, and Alt-C at the end of a word changes the next word.
-- **Bundled `cut` and `od` write an error ahead of output they made before it**
-  (2026-12-21): `cut -c1-3 big nosuch big 2>&1` puts the error at line 198684 of
-  200001, `od -c` at 80385; GNU flushes its output before each error. Both hold their
-  output in a buffer of their own and flush it at the end; `head`, `tail`, `nl` and
-  `tac` are in order. Seen only with `2>&1`.
 ---
 
 ## Decided, written down so it is not decided twice

@@ -1373,6 +1373,14 @@ no); requiring a font with the sextants. Tests are light, as the user asked: the
   free software, Bash's language and brush's code, not a stand-in for a commercial
   product, so the request was drafted, read and dropped. An awesome list is the place
   to be found instead.
+- **The phase after 2.9.0** (the user's picks, 2026-12-31): the two 7z fixes about safety,
+  `df` with a drive that does not answer, quotes in a PATH entry, `cut` and `od`'s errors,
+  sed's `b+?`, gawk's FPAT, FIELDWIDTHS, strtonum, strftime, mktime, `switch` and `typeof`,
+  the bash3boilerplate case, `diff -D`, and one scan for the end of a `$(...)`. Settled in
+  the work: a 7z header gets half of the physical memory available at that moment, not a
+  fixed number; an extraction through a link that was there before stays allowed, as in
+  7-Zip; `df` waits two seconds for all drives together, and as long as it takes for a
+  drive that is named.
 
 ## 11. Building, testing and releasing
 
