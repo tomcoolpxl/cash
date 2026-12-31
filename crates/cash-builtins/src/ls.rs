@@ -1605,6 +1605,8 @@ impl LsCommand {
             }
         }
 
+        self.sort_directories(&mut dir_paths);
+
         let mut out = Counted {
             inner: context.stdout(),
             dired: look.dired.clone(),
@@ -2013,6 +2015,24 @@ impl LsCommand {
         } else {
             SortKey::Name
         })
+    }
+
+    /// Sorts the directories named on the command line among themselves, as GNU ls does: by
+    /// name, or as `-t`, `-S` and the others say. They were listed in the order given.
+    fn sort_directories(&self, named: &mut Vec<(PathBuf, String)>) {
+        if named.len() < 2 {
+            return;
+        }
+        let mut dirs: Vec<ItemInfo> = named
+            .iter()
+            .filter_map(|(path, name)| {
+                inspect_path(path, name, self.want(), std::fs::metadata(path).ok(), None)
+            })
+            .collect();
+        if dirs.len() == named.len() {
+            self.sort_items(&mut dirs);
+            *named = dirs.into_iter().map(|dir| (dir.path, dir.name)).collect();
+        }
     }
 
     fn sort_items(&self, items: &mut [ItemInfo]) {

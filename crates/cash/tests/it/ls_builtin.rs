@@ -17,7 +17,7 @@
 use std::path::Path;
 use std::process::Command;
 
-use crate::common::{Output, Scratch, cash_command, output_of, run as cash};
+use crate::common::{Output, Scratch, cash_command, output_of, run as cash, run_in};
 
 #[test]
 fn ls_is_a_builtin() {
@@ -1556,4 +1556,22 @@ fn stat_leaves_a_files_access_time() {
         let metadata = std::fs::metadata(scratch.join(name)).unwrap();
         assert_eq!(metadata.accessed().unwrap(), accessed, "{name}");
     }
+}
+
+/// Several directories named are listed in the order of their names, or of the sort asked
+/// for, as GNU ls lists them, not in the order given.
+#[test]
+fn directories_named_are_sorted_among_themselves() {
+    let scratch = Scratch::new("ls-operands");
+    let out = run_in(
+        scratch.path(),
+        "mkdir b a c; touch z; touch -d '2020-01-01' c; touch -d '2021-01-01' a; \
+         touch -d '2022-01-01' b; for o in -1 -r -t -U; do ls $o c z b a | tr -d '\\n'; \
+         echo; done",
+    );
+    assert_eq!(
+        out.stdout, "za:b:c:\nzc:b:a:\nzb:a:c:\nzc:b:a:",
+        "{}",
+        out.stderr
+    );
 }
