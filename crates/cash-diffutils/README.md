@@ -14,8 +14,8 @@ none of GNU diff's comparison options. Cash's copy keeps upstream's `cmp` and it
 tab-expansion and time-stamp helpers, and gives `diff` GNU diffutils 3.12's interface:
 a getopt-style parser (bundled short options, long-option prefixes, GNU's messages),
 `-r`, `-N`, `-x`, the `-i -E -Z -b -w -B -I` comparison options, `--strip-trailing-cr`,
-`-L`, `-T`, `-a`, `--color`, and GNU's exit codes. The change-script engine and the
-five output formats were rewritten over one script of changes, in the shape of GNU's
+`-L`, `-T`, `-a`, `--color`, `-D`, and GNU's exit codes. The change-script engine and the
+output formats were rewritten over one script of changes, in the shape of GNU's
 `analyze.c`, `normal.c`, `context.c`, `ed.c` and `side.c`, so that every format sees the
 same hunks and the same ignored changes. `CASH-PATCHES.md` lists every change.
 

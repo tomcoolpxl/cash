@@ -23,10 +23,10 @@ and `cmp_cases.sh`. Every change is listed here.
   `-U 3`, `--unified=3`), unambiguous prefixes of long options, operands anywhere,
   `--`, and getopt's own messages (`unrecognized option '--foo'`, `invalid option --
   'z'`, `option requires an argument -- 'L'`, the ambiguity list). Options added:
-  `-r -N -x -i -E -Z -b -w -B -I --strip-trailing-cr -L/--label -T -a --color -v`
+  `-r -N -x -i -E -Z -b -w -B -I --strip-trailing-cr -L/--label -T -a --color -v -D`
   and GNU's `-NUM`; `-d`, `--horizon-lines` and `--speed-large-files` are accepted and
-  ignored; the GNU options cash's diff lacks (`-p -F -n -l -D -S -X --from-file
-  --to-file --ifdef --*-format --palette --no-dereference --ignore-file-name-case
+  ignored; the GNU options cash's diff lacks (`-p -F -n -l -S -X --from-file
+  --to-file --*-format --palette --no-dereference --ignore-file-name-case
   --unidirectional-new-file --suppress-blank-empty`) are refused by name. GNU's
   messages for the rest: `missing operand after 'a'`, `extra operand 'c'`, `invalid
   context length 'x'`, `conflicting output style options`, `too many file label
@@ -57,6 +57,12 @@ and `cmp_cases.sh`. Every change is listed here.
   `-W` and the tab size, tabs for the padding unless `-t`, `|`, `<`, `>`, `(`, and `/`
   or `\` when one side lacks its newline. A character's width is its Unicode width; a
   control character or a byte that starts no character prints but takes no column.
+- `src/ifdef_diff.rs` (new): the merged file of `-D NAME`/`--ifdef=NAME` (upstream has
+  it since `b7c64e2` and `bfced35`), written over the engine from GNU diff's output:
+  common lines and ignored changes as the first file has them, a newline after every
+  line, the directives ending in a line feed alone. It is written for equal files too,
+  and `-D` with two directories is refused, as GNU refuses it. The name is taken as it
+  is; GNU reads a `%` in it as a format's.
 - `src/diff.rs`: the driver, in the shape of GNU's `diff.c` and `dir.c`: `diff DIR
   FILE`, two directories compared entry by entry in byte order with `Only in`, `Common
   subdirectories` and `File x is a regular file while file y is a directory`, `-r`,

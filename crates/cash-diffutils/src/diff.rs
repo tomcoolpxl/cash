@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use crate::engine;
 use crate::params::{Format, Params, Refusal, Request, parse_params};
 use crate::utils::{error_words, format_time, modification_time, system_path};
-use crate::{context_diff, ed_diff, normal_diff, side_diff, unified_diff};
+use crate::{context_diff, ed_diff, ifdef_diff, normal_diff, side_diff, unified_diff};
 
 /// The exit status for trouble: a file that cannot be read, a bad option.
 const TROUBLE: i32 = 2;
@@ -36,6 +36,7 @@ Mandatory arguments to long options are mandatory for short options too.
   -W, --width=NUM               output at most NUM (default 130) print columns
       --left-column             output only the left column of common lines
       --suppress-common-lines   do not output common lines
+  -D, --ifdef=NAME              output merged file with '#ifdef NAME' diffs
 
   -L, --label LABEL             use LABEL instead of file name and timestamp
                                   (can be repeated)
@@ -181,6 +182,13 @@ impl Diff<'_> {
         let mut name0 = self.p.from.to_string_lossy().into_owned();
         let mut name1 = self.p.to.to_string_lossy().into_owned();
         if name0 == "-" && name1 == "-" {
+            if self.p.format == Format::Ifdef {
+                // The merged file is the input itself, read once for both sides.
+                if let Some(data) = self.read(&name0, Kind::Stdin) {
+                    self.compare_files(&name0, true, &data, &name1, true, &data, false);
+                }
+                return;
+            }
             self.report_identical(&name0, &name1);
             return;
         }
@@ -311,6 +319,11 @@ impl Diff<'_> {
     /// The entries of `dir0` and `dir1` side by side, in name order; `None` is a
     /// directory that is not there (`-N`).
     fn walk_dirs(&mut self, name0: &str, dir0: Option<&str>, name1: &str, dir1: Option<&str>) {
+        // One merged file cannot say which file of a directory its lines are from.
+        if self.p.format == Format::Ifdef {
+            self.trouble("-D option not supported with directories");
+            return;
+        }
         // A link back to a directory being walked is GNU's "recursive directory loop",
         // when both sides loop: a side that does not ends the walk by itself. `diff -r`
         // went down a loop until Windows refused the path (uutils diffutils 330ab05f,
@@ -522,7 +535,11 @@ impl Diff<'_> {
             && name0 != "-"
             && name1 != "-"
             && same_file::is_same_file(system_path(name0), system_path(name1)).unwrap_or(false);
-        if same_file || (data0 == data1 && !p.has_ignore_options()) {
+        let binary = !p.text && (data0.contains(&0) || data1.contains(&0));
+        // The merged file is written for files that do not differ too, though not for
+        // binary ones.
+        let merged = p.format == Format::Ifdef && !p.brief && !binary;
+        if !merged && (same_file || (data0 == data1 && !p.has_ignore_options())) {
             self.report_identical(name0, name1);
             return;
         }
@@ -532,7 +549,6 @@ impl Diff<'_> {
             self.differ();
             return;
         }
-        let binary = !p.text && (data0.contains(&0) || data1.contains(&0));
         if binary {
             if data0 == data1 {
                 self.report_identical(name0, name1);
@@ -558,6 +574,9 @@ impl Diff<'_> {
         let lines0 = engine::split_lines(data0);
         let lines1 = engine::split_lines(data1);
         let changes = engine::script(&lines0, &lines1, p);
+        if merged {
+            ifdef_diff::print(&mut self.out, &lines0, &lines1, &changes, &p.ifdef, p);
+        }
         let any_shown = changes.iter().any(|c| !c.ignore);
         if !any_shown {
             self.report_identical(name0, name1);
@@ -573,20 +592,6 @@ impl Diff<'_> {
             let line = format!("diff{} {name0} {name1}\n", self.option_string());
             self.out.extend_from_slice(line.as_bytes());
         }
-        // A header is the name and the file's time, or its label: an absent file (-N)
-        // has the epoch, standard input the present.
-        let header = |label: Option<&String>, name: &str, present: bool| {
-            label.cloned().unwrap_or_else(|| {
-                let time = if !present {
-                    modification_time(None)
-                } else if name == "-" {
-                    format_time(std::time::SystemTime::now())
-                } else {
-                    modification_time(Some(Path::new(name)))
-                };
-                format!("{name}\t{time}")
-            })
-        };
         let header0 = header(p.labels.first(), name0, present0);
         let header1 = header(p.labels.get(1), name1, present1);
         match p.format {
@@ -615,6 +620,8 @@ impl Diff<'_> {
             }
             Format::Ed => ed_diff::print(&mut self.out, &lines1, &changes, p),
             Format::SideBySide => side_diff::print(&mut self.out, &lines0, &lines1, &changes, p),
+            // Written above, whether the files differ or not.
+            Format::Ifdef => {}
         }
     }
 
@@ -630,6 +637,21 @@ impl Diff<'_> {
                 text
             })
     }
+}
+
+/// What a header says of a file: the name and the file's time, or its label. An absent
+/// file (`-N`) has the epoch, standard input the present.
+fn header(label: Option<&String>, name: &str, present: bool) -> String {
+    label.cloned().unwrap_or_else(|| {
+        let time = if !present {
+            modification_time(None)
+        } else if name == "-" {
+            format_time(std::time::SystemTime::now())
+        } else {
+            modification_time(Some(Path::new(name)))
+        };
+        format!("{name}\t{time}")
+    })
 }
 
 /// `word` as a shell would need it typed: itself when it is plain, else in single

@@ -20,6 +20,8 @@ pub enum Format {
     Context,
     Ed,
     SideBySide,
+    /// The merged file of `-D NAME`.
+    Ifdef,
 }
 
 /// Everything the options said.
@@ -52,6 +54,8 @@ pub struct Params {
     pub excludes: Vec<glob::Pattern>,
     pub suppress_common_lines: bool,
     pub left_column: bool,
+    /// The macro `-D` names, for `Format::Ifdef`.
+    pub ifdef: String,
     /// The option words as written, for the `diff -r a/x b/x` line before each pair of
     /// files a directory comparison reports.
     pub option_words: Vec<OsString>,
@@ -87,6 +91,7 @@ impl Default for Params {
             excludes: Vec::new(),
             suppress_common_lines: false,
             left_column: false,
+            ifdef: String::new(),
             option_words: Vec::new(),
         }
     }
@@ -155,6 +160,11 @@ const SHORTS: &[Short<&str>] = &[
         letter: 'd',
         arg: Arg::No,
         id: "minimal",
+    },
+    Short {
+        letter: 'D',
+        arg: Arg::Required,
+        id: "ifdef",
     },
     Short {
         letter: 'e',
@@ -303,11 +313,6 @@ const SHORTS: &[Short<&str>] = &[
     },
     // GNU options cash's diff does not have, refused by name below.
     Short {
-        letter: 'D',
-        arg: Arg::Required,
-        id: "unsupported",
-    },
-    Short {
         letter: 'F',
         arg: Arg::Required,
         id: "unsupported",
@@ -379,6 +384,11 @@ const LONGS: &[Long<'static, &str>] = &[
         name: "horizon-lines",
         arg: Arg::Required,
         id: "minimal",
+    },
+    Long {
+        name: "ifdef",
+        arg: Arg::Required,
+        id: "ifdef",
     },
     Long {
         name: "ignore-all-space",
@@ -513,11 +523,6 @@ const LONGS: &[Long<'static, &str>] = &[
     },
     Long {
         name: "from-file",
-        arg: Arg::Required,
-        id: "unsupported",
-    },
-    Long {
-        name: "ifdef",
         arg: Arg::Required,
         id: "unsupported",
     },
@@ -701,6 +706,18 @@ pub fn parse_params(args: &[OsString]) -> Result<Request, Refusal> {
             "normal" => set_format(&mut format, Format::Normal)?,
             "ed" => set_format(&mut format, Format::Ed)?,
             "side-by-side" => set_format(&mut format, Format::SideBySide)?,
+            "ifdef" => {
+                let name = text.unwrap_or_default();
+                let again = format == Some(Format::Ifdef);
+                set_format(&mut format, Format::Ifdef)?;
+                if again && params.ifdef != name {
+                    return Err(Refusal::Usage(format!(
+                        "conflicting -D option value {}",
+                        quote(&name)
+                    )));
+                }
+                params.ifdef = name;
+            }
             "context" | "unified" => {
                 let wanted = if id == "context" {
                     Format::Context
@@ -844,6 +861,36 @@ mod tests {
         assert_eq!((p.format, p.width), (Format::SideBySide, 40));
         let p = parse(&["--brie", "a", "b"]).expect("parses");
         assert!(p.brief);
+    }
+
+    #[test]
+    fn ifdef_is_a_style_with_a_name() {
+        for list in [
+            &["-D", "X", "a", "b"][..],
+            &["a", "b", "-iDX"],
+            &["--ifdef=X", "--", "a", "b"],
+            &["--ifdef", "X", "a", "b"],
+            &["-DX", "-DX", "a", "b"],
+        ] {
+            let p = parse(list).expect("parses");
+            assert_eq!((p.format, p.ifdef.as_str()), (Format::Ifdef, "X"));
+        }
+        for other in ["-u", "-c", "-e", "-y", "--normal", "-U1", "-C1"] {
+            for list in [["-DX", other, "a", "b"], [other, "-DX", "a", "b"]] {
+                assert_eq!(
+                    parse(&list).unwrap_err(),
+                    Refusal::Usage("conflicting output style options".into())
+                );
+            }
+        }
+        assert_eq!(
+            parse(&["-DX", "-DY", "a", "b"]).unwrap_err(),
+            Refusal::Usage("conflicting -D option value 'Y'".into())
+        );
+        assert_eq!(
+            parse(&["--line-format=%L", "a", "b"]).unwrap_err(),
+            Refusal::Usage("option '--line-format' is not supported by cash's diff".into())
+        );
     }
 
     #[test]

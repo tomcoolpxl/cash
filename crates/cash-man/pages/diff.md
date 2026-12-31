@@ -36,6 +36,12 @@ Only whether they differ, as an `if` wants it:
     if diff -q notes.txt notes.txt >/dev/null; then echo same; fi
     diff -q notes.txt pairs.txt; echo "status $?"
 
+Both versions in one C file, chosen with `-DNEW` at compile time:
+
+    printf '%s\n' 'int size = 8;' 'int n;' > old.c
+    printf '%s\n' 'int size = 16;' 'int n;' > new.c
+    diff -D NEW old.c new.c
+
 Two directories:
 
     mkdir -p a b && echo x > a/f && echo y > b/f && echo z > a/only
@@ -54,6 +60,12 @@ second's. `-u` writes the unified format: a header, then `@@` hunks with `-` for
 removed, `+` for lines added and a space for context. That is what `patch` applies and
 `git diff` writes.
 
+`-D NAME` writes both files merged into one: a line they share once, and each change
+between `#ifndef NAME`, `#else` and `#endif` lines. A compiler told `-DNAME` then reads
+the second file, and one that is not reads the first. It is one output style, so it
+does not go with `-u`, `-c`, `-e`, `-y` or `--normal`, and it takes two files, not two
+directories. Two equal files are written out as they are, with status 0.
+
 With `-r`, two directories are compared: files of the same name by their contents, and
 names on one side only reported as `Only in`. `-q` says only which differ.
 
@@ -67,6 +79,7 @@ Both exit 0 when the inputs are the same, 1 when they differ, and 2 for trouble.
     -u, -U N, --unified[=N]  Unified format, with N lines of context (3).
     -c, -C N                 Context format.
     -y, --side-by-side       The two files side by side.
+    -D, --ifdef=NAME         Both files merged, with `#ifdef NAME` lines.
     -q, --brief              Only whether they differ.
     -r, --recursive          Compare directories, all through.
     -N, --new-file           A file on one side only is compared as empty.

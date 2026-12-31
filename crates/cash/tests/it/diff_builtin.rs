@@ -218,6 +218,51 @@ fn ignore_tab_expansion_with_a_huge_tab_size() {
     assert_eq!(out.stdout, "rc=1\nrc=0\nrc=1\nrc=0", "{}", out.stderr);
 }
 
+/// `-D NAME` merges the two files between preprocessor lines, carriage returns kept in
+/// the files' own lines, and writes equal files out once, as GNU diff 3.12 does.
+#[test]
+fn ifdef_writes_the_merged_file() {
+    let dir = Scratch::new("diff-ifdef");
+    std::fs::write(dir.join("old"), "a\nb\nc\nd\n").unwrap();
+    std::fs::write(dir.join("new"), "a\nB\nd\ne").unwrap();
+    std::fs::write(dir.join("crlf"), "a\r\nb\r\n").unwrap();
+    std::fs::write(dir.join("crlf2"), "a\r\n").unwrap();
+    let out = run_in(
+        dir.path(),
+        "diff -D NEW old new; echo \"rc=$?\"; diff --ifdef=NEW - old < old; echo \"rc=$?\"; \
+         diff -DNEW crlf crlf2 | tr '\\r' '~'",
+    );
+    assert_eq!(
+        out.stdout,
+        "a\n#ifndef NEW\nb\nc\n#else /* NEW */\nB\n#endif /* NEW */\nd\n\
+         #ifdef NEW\ne\n#endif /* NEW */\nrc=1\n\
+         a\nb\nc\nd\nrc=0\n\
+         a~\n#ifndef NEW\nb~\n#endif /* ! NEW */",
+        "{}",
+        out.stderr
+    );
+}
+
+/// `-D` is an output style of its own, and has no form for two directories.
+#[test]
+fn ifdef_refuses_other_styles_and_directories() {
+    let dir = Scratch::new("diff-ifdef-refused");
+    std::fs::write(dir.join("a"), "a\n").unwrap();
+    std::fs::create_dir(dir.join("d1")).unwrap();
+    std::fs::create_dir(dir.join("d2")).unwrap();
+    let out = run_in(
+        dir.path(),
+        "diff -u -D X a a; echo \"rc=$?\"; diff -r -D X d1 d2; echo \"rc=$?\"",
+    );
+    assert_eq!(out.stdout, "rc=2\nrc=2");
+    assert_eq!(
+        out.stderr.trim_end(),
+        "diff: conflicting output style options\n\
+         diff: Try 'diff --help' for more information.\n\
+         diff: -D option not supported with directories"
+    );
+}
+
 /// `help diff` is a page with the Windows notes and diff's own options; `help cmp`
 /// opens the same page.
 #[test]
