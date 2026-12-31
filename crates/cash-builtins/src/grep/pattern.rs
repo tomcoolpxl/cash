@@ -8,11 +8,9 @@
 //! grep's reading is looser than GNU sed's, which are all in the extended syntax: a
 //! repetition at the start applies to nothing, a `)` with no `(` is a character, and a
 //! `{` that does not start an interval is one too. After it: `` \` `` and `\'` become
-//! the line's anchors rather than the buffer's, a repetition of a repetition (`a+?`,
-//! `a{2}?`), which GNU reads as `(a+)?`, is grouped so the regex crate does not read
-//! it as its lazy form, the backreferences of a second pattern are renumbered after
-//! the first's groups, and a byte that is not UTF-8 matches as that byte. A fixed
-//! string (`-F`) is escaped whole and never reaches sed's reading.
+//! the line's anchors rather than the buffer's, the backreferences of a second pattern
+//! are renumbered after the first's groups, and a byte that is not UTF-8 matches as that
+//! byte. A fixed string (`-F`) is escaped whole and never reaches sed's reading.
 
 use std::fmt::Write as _;
 
@@ -337,59 +335,21 @@ struct Finisher {
     fancy: bool,
     groups: usize,
     group_base: usize,
-    /// Where the last thing a repetition may apply to begins in `regex`.
-    atom: Option<usize>,
-    /// Whether that thing is already repeated: a second repetition groups it first.
-    repeated: bool,
-    /// Open groups: where each began in `regex`.
-    open: Vec<usize>,
 }
 
 impl Finisher {
-    fn atom(&mut self, text: &str) {
-        self.atom = Some(self.regex.len());
-        self.repeated = false;
-        self.regex.push_str(text);
-    }
-
-    fn anchor(&mut self, text: &str) {
-        self.atom = None;
-        self.regex.push_str(text);
-    }
-
-    /// A repetition `text`: applied to the last atom, grouped first when the atom is
-    /// repeated already, as GNU reads `a+?` as `(a+)?`.
-    fn repeat(&mut self, text: &str) {
-        if let Some(start) = self.atom
-            && self.repeated
-        {
-            self.regex.insert_str(start, "(?:");
-            self.regex.push(')');
-        }
-        self.repeated = self.atom.is_some();
-        self.regex.push_str(text);
-    }
-
     /// A backslash has been read; `next` follows it.
     fn escape(&mut self, next: Option<u8>) {
         match next {
-            Some(b'A') => self.anchor("^"),
-            Some(b'z') => self.anchor("$"),
-            Some(b'b' | b'B' | b'<' | b'>') => {
-                let text = std::format!("\\{}", char::from(next.unwrap_or(b'b')));
-                self.anchor(&text);
-            }
+            Some(b'A') => self.regex.push('^'),
+            Some(b'z') => self.regex.push('$'),
             Some(d @ b'1'..=b'9') => {
                 self.fancy = true;
                 let number = usize::from(d - b'0') + self.group_base;
-                let text = std::format!("\\{number}");
-                self.atom(&text);
+                let _ = write!(self.regex, "\\{number}");
             }
-            Some(next) => {
-                let text = std::format!("\\{}", char::from(next));
-                self.atom(&text);
-            }
-            None => self.atom("\\"),
+            Some(next) => self.regex.extend(['\\', char::from(next)]),
+            None => self.regex.push('\\'),
         }
     }
 
@@ -413,7 +373,7 @@ impl Finisher {
             }
         }
         let text = String::from_utf8_lossy(translated.get(i - 1..j).unwrap_or_default());
-        self.atom(&text);
+        self.regex.push_str(&text);
         j
     }
 
@@ -426,16 +386,12 @@ impl Finisher {
             .next()
             .map_or(("", &[][..]), |ch| (ch.valid(), ch.invalid()));
         if let Some(first) = valid.chars().next() {
-            let mut text = String::new();
-            text.push(first);
-            self.atom(&text);
+            self.regex.push(first);
             i - 1 + first.len_utf8()
-        } else if let Some(&byte) = invalid.first() {
-            let mut text = String::new();
-            push_byte(&mut text, byte);
-            self.atom(&text);
-            i
         } else {
+            if let Some(&byte) = invalid.first() {
+                push_byte(&mut self.regex, byte);
+            }
             i
         }
     }
@@ -452,7 +408,6 @@ impl Finisher {
                 }
                 b'[' => i = self.class(translated, i),
                 b'(' => {
-                    self.open.push(self.regex.len());
                     if translated.get(i) == Some(&b'?') {
                         if matches!(translated.get(i + 1), Some(b'=' | b'!' | b'<')) {
                             self.fancy = true;
@@ -460,30 +415,9 @@ impl Finisher {
                     } else {
                         self.groups += 1;
                     }
-                    self.atom = None;
                     self.regex.push('(');
                 }
-                b')' => {
-                    let start = self.open.pop();
-                    self.regex.push(')');
-                    self.atom = start;
-                    self.repeated = false;
-                }
-                b'|' => self.anchor("|"),
-                b'^' | b'$' => self.anchor(&char::from(c).to_string()),
-                b'*' | b'+' | b'?' => self.repeat(&char::from(c).to_string()),
-                b'{' => {
-                    let end = translated
-                        .get(i..)
-                        .and_then(|rest| rest.iter().position(|&b| b == b'}'))
-                        .map_or(translated.len(), |p| i + p + 1);
-                    let text =
-                        String::from_utf8_lossy(translated.get(i - 1..end).unwrap_or_default())
-                            .into_owned();
-                    self.repeat(&text);
-                    i = end;
-                }
-                c if c.is_ascii() => self.atom(&char::from(c).to_string()),
+                c if c.is_ascii() => self.regex.push(char::from(c)),
                 _ => i = self.character(translated, i),
             }
         }
@@ -491,17 +425,14 @@ impl Finisher {
 }
 
 /// The regex crate's syntax from sed's translation, with grep's reading of the anchors
-/// of the whole, of a repeated repetition, of the group numbering of a later pattern,
-/// and of bytes that are not UTF-8.
+/// of the whole, of the group numbering of a later pattern, and of bytes that are not
+/// UTF-8.
 fn finish(translated: &[u8], group_base: usize) -> Translated {
     let mut finisher = Finisher {
         regex: String::with_capacity(translated.len() + 8),
         fancy: false,
         groups: 0,
         group_base,
-        atom: None,
-        repeated: false,
-        open: Vec::new(),
     };
     finisher.run(translated);
     Translated {
@@ -578,6 +509,7 @@ mod tests {
             (r"a+b?c{1}|(d)", false),
             (r"(a|b)+[[:digit:]]{2,}", true),
             (r"a\{1,2\}\.\*", true),
+            (r"a+?(b{2}*)??", true),
         ] {
             let through_sed =
                 cash_sed::sed::compiler::translate_posix(pattern.as_bytes(), sed_syntax(extended));
@@ -610,6 +542,7 @@ mod tests {
         assert_eq!(bre(r"a\|*"), r"a|\*");
         assert_eq!(bre("a**"), "a*");
         assert_eq!(bre(r"a\+*"), "a*");
+        assert_eq!(bre(r"a\{1\}*"), "(?:a{1})*");
         assert_eq!(bre("a^b"), r"a\^b");
         assert_eq!(bre("a$b"), r"a\$b");
         assert_eq!(bre(r"\(^a\)b$"), "(^a)b$");
@@ -672,8 +605,6 @@ mod tests {
         assert_eq!(bre("a[^"), "ERR Invalid regular expression");
         assert_eq!(bre("[[:foo:]]"), "ERR Invalid character class name");
         assert_eq!(bre("[b-a]"), "ERR Invalid range end");
-        // Sed's reading refuses a repetition of an interval; GNU grep takes `a\{1\}*`.
-        assert_eq!(bre(r"a\{1\}*"), "ERR Invalid preceding regular expression");
         let t = full(r"\{1\}", Syntax::Basic);
         assert_eq!(t.regex, r"\{1\}");
         assert_eq!(t.warnings, vec!["stray \\ before {"]);

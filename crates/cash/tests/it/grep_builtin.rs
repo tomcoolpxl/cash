@@ -46,14 +46,6 @@ fn grep_matches_gnu_grep() {
          grep (cash): GNU grep 3.12's options, on ripgrep's engine\n",
         1,
     );
-    // A repetition of an interval, `a\{1\}*`: refused as the bundled sed refuses it,
-    // since grep's patterns are sed's; GNU grep reads it as `\(a\{1\}\)*`.
-    let expected = with_divergence(
-        &expected,
-        "rc=0\naa\naaa\na\naXb\n",
-        "rc=0\naa\naaa\ngrep: Invalid preceding regular expression\naXb\n",
-        1,
-    );
     assert_eq!(run_oracle_script("grep_cases"), expected);
 }
 

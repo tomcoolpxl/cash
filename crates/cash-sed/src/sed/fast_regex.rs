@@ -325,16 +325,62 @@ fn sort_alternations_in_pattern_for(pat: &str, unicode: bool) -> String {
         .utf8(unicode)
         .build();
     if let Ok(hir) = parser.parse(pat) {
-        let sorted = sort_alternations(hir);
         let mut s = String::new();
-        if regex_syntax::hir::print::Printer::new()
-            .print(&sorted, &mut s)
-            .is_ok()
-        {
+        if print(&sort_alternations(hir), &mut s).is_ok() {
             return s;
         }
     }
     pat.to_string()
+}
+
+/// Writes an expression as a pattern: `regex_syntax`'s printer, but for a repetition of a
+/// repetition, which that one writes without the group, `(?:a{0,2})?` as the lazy
+/// `a{0,2}?` (regex-syntax 0.8.12).
+fn print(hir: &regex_syntax::hir::Hir, out: &mut String) -> std::fmt::Result {
+    use regex_syntax::hir::HirKind::*;
+    use std::fmt::Write as _;
+    match hir.kind() {
+        Repetition(rep) => {
+            let nested = matches!(rep.sub.kind(), Repetition(_));
+            out.push_str(if nested { "(?:" } else { "" });
+            print(&rep.sub, out)?;
+            out.push_str(if nested { ")" } else { "" });
+            match (rep.min, rep.max) {
+                (0, Some(1)) => out.push('?'),
+                (0, None) => out.push('*'),
+                (1, None) => out.push('+'),
+                (min, None) => write!(out, "{{{min},}}")?,
+                (min, Some(max)) => write!(out, "{{{min},{max}}}")?,
+            }
+            if !rep.greedy {
+                out.push('?');
+            }
+        }
+        Capture(cap) => {
+            out.push('(');
+            if let Some(name) = &cap.name {
+                write!(out, "?P<{name}>")?;
+            }
+            print(&cap.sub, out)?;
+            out.push(')');
+        }
+        Concat(subs) | Alternation(subs) => {
+            let separator = if matches!(hir.kind(), Alternation(_)) {
+                "|"
+            } else {
+                ""
+            };
+            for (n, sub) in subs.iter().enumerate() {
+                out.push_str(if n == 0 { "(?:" } else { separator });
+                print(sub, out)?;
+            }
+            out.push(')');
+        }
+        Empty | Literal(_) | Class(_) | Look(_) => {
+            regex_syntax::hir::print::Printer::new().print(hir, &mut *out)?;
+        }
+    }
+    Ok(())
 }
 
 /// Ensure that a regex matches GNU sed's default semantics for `.`
@@ -908,6 +954,11 @@ mod tests {
     fn test_sort_alternations_and_regex() {
         let sorted = sort_alternations_in_pattern("a|aa");
         assert_eq!(sorted, "(?:(?:aa)|a)");
+        // A repetition of a repetition keeps its group, without which it is lazy.
+        assert_eq!(
+            sort_alternations_in_pattern("(a|bc)(?:x{0,2})?(?:(?:y+)*){3}z{2,}?"),
+            "(?:((?:(?:bc)|a))(?:x{0,2})?(?:(?:y+)*){3,3}z{2,}?)"
+        );
         let re = Regex::new("a|aa", CharacterMode::Utf8).unwrap();
         let chunk = IOChunk::new_from_str("aa");
         let matches: Vec<_> = re

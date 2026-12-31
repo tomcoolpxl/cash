@@ -10,8 +10,8 @@
 //! GNU sed compiles its regular expressions with glibc's (or gnulib's) `regcomp`, and
 //! reports a bad one in that library's words: "Unmatched ( or \(", "Invalid preceding
 //! regular expression". cash's sed compiles them with another engine, whose errors are
-//! worded its own way, and which takes some expressions `regcomp` refuses (`a\{1\}*`,
-//! `[[:foo:]]`) and refuses some it takes (`*a`, a leading `*` being a literal one in a
+//! worded its own way, and which takes some expressions `regcomp` refuses (`a|*` in an
+//! ERE, `[[:foo:]]`) and refuses some it takes (`*a`, a leading `*` being a literal one in a
 //! BRE). So an expression is first read here the way `regcomp` reads it, following the
 //! structure of glibc's `regcomp.c` (`parse_reg_exp`, `parse_branch`,
 //! `parse_expression`, `parse_dup_op`, `parse_bracket_exp`), and its first error is
@@ -232,6 +232,8 @@ impl Parser<'_> {
     /// One atom and the repetitions after it: `parse_expression`.
     fn expression(&mut self, nest: usize) -> Parsed {
         let extended = self.syntax.extended;
+        // GNU sed 4.10 is as strict with a basic expression only with --posix.
+        let strict = !extended && self.syntax.posix;
         match self.token.kind {
             Kind::Alt | Kind::End => return Ok(()),
             Kind::Char | Kind::CloseInterval => self.fetch(false),
@@ -244,10 +246,9 @@ impl Parser<'_> {
                 }
                 self.fetch(false);
             }
-            // A basic expression cannot start with an interval.
-            Kind::OpenInterval if !extended => return Err(BADRPT),
+            Kind::OpenInterval if strict => return Err(BADRPT),
             // An extended one cannot start with any repetition; in a basic one a `*`,
-            // `\+` or `\?` there is an ordinary character.
+            // `\+`, `\?` or `\{` there is an ordinary character.
             Kind::OpenInterval | Kind::Star | Kind::Plus | Kind::Question => {
                 if extended {
                     return Err(BADRPT);
@@ -273,8 +274,8 @@ impl Parser<'_> {
             Kind::Star | Kind::Plus | Kind::Question | Kind::OpenInterval
         ) {
             self.dup_op()?;
-            // A basic expression takes no `*` or interval after a repetition.
-            if !extended && matches!(self.token.kind, Kind::Star | Kind::OpenInterval) {
+            // No `*` or interval after a repetition.
+            if strict && matches!(self.token.kind, Kind::Star | Kind::OpenInterval) {
                 return Err(BADRPT);
             }
         }
@@ -605,12 +606,12 @@ mod tests {
             ("a\\|*b", None),
             ("\\+a", None),
             ("\\?a", None),
-            ("\\{1\\}", Some(BADRPT)),
-            ("a**", Some(BADRPT)),
-            ("a*\\{2\\}", Some(BADRPT)),
-            ("a\\{1\\}*", Some(BADRPT)),
-            ("a\\{1\\}\\{2\\}", Some(BADRPT)),
-            ("a\\+*", Some(BADRPT)),
+            ("\\{1\\}", None),
+            ("a**", None),
+            ("a*\\{2\\}", None),
+            ("a\\{1\\}*", None),
+            ("a\\{1\\}\\{2\\}", None),
+            ("a\\+*", None),
             ("a*\\+", None),
             ("a\\{1\\}\\+", None),
             ("a\\{1", Some(EBRACE)),

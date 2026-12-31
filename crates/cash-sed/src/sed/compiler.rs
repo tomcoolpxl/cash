@@ -603,6 +603,8 @@ fn parse_command_ending(lines: &ScriptLineProvider, line: &mut ScriptCharProvide
 ///   `$` but at the end and before `\)` and `\|`; and with `posix`, `\|`, `\+` and `\?`.
 ///
 /// In both kinds:
+/// - A repetition of a repetition is grouped, `(?:b+)?` for `b+?`: the engine has the
+///   operators after a repetition for its own, lazy with `?` and possessive with `+`.
 /// - Single-digit back-references go in non-capturing groups, so that `\11` is group 1
 ///   and a `1`.
 /// - GNU's operators `\w`, `\W`, `\s`, `\S`, `\b`, `\B`, `\<`, `\>`, `` \` `` and `\'`
@@ -628,8 +630,11 @@ pub fn translate_posix(pattern: &[u8], syntax: gnu_regex::Syntax) -> Vec<u8> {
     let mut expression_start = true;
     // Whether a `^` here is an anchor.
     let mut caret_here = true;
+    let mut last = Repeatable::default();
     while let Some(&c) = pattern.get(pos) {
         pos += 1;
+        let before = result.len();
+        let mut part = Part::Atom;
         let (starts_expression, anchors_caret) = if c == b'\\' {
             let next = pattern.get(pos).copied();
             if next.is_some() {
@@ -637,10 +642,12 @@ pub fn translate_posix(pattern: &[u8], syntax: gnu_regex::Syntax) -> Vec<u8> {
             }
             match next {
                 Some(b'(') if !extended => {
+                    part = Part::Open;
                     result.push(b'('); // Group start
                     (true, true)
                 }
                 Some(b')') if !extended => {
+                    part = Part::Close;
                     result.push(b')'); // Group end
                     (false, false)
                 }
@@ -649,11 +656,14 @@ pub fn translate_posix(pattern: &[u8], syntax: gnu_regex::Syntax) -> Vec<u8> {
                     (true, true)
                 }
                 Some(op @ (b'?' | b'+')) if !extended && !posix && !expression_start => {
-                    result.push(op); // Quantifier 0 or 1, 1 or more
+                    part = Part::Repetition;
+                    last.repeat(&mut result, &[op]); // Quantifier 0 or 1, 1 or more
                     (false, false)
                 }
-                Some(b'{') if !extended => {
-                    result.push(b'{'); // Brace quantifier start
+                Some(b'{') if !extended && !expression_start => {
+                    part = Part::Repetition;
+                    let interval = interval_at(pattern, &mut pos, extended);
+                    last.repeat(&mut result, &interval);
                     (false, false)
                 }
                 Some(b'}') if !extended => {
@@ -692,12 +702,32 @@ pub fn translate_posix(pattern: &[u8], syntax: gnu_regex::Syntax) -> Vec<u8> {
             result.push(b']');
             (false, false)
         } else if extended {
-            result.push(c);
+            match c {
+                b'*' | b'+' | b'?' => {
+                    part = Part::Repetition;
+                    last.repeat(&mut result, &[c]);
+                }
+                b'{' => {
+                    part = Part::Repetition;
+                    let interval = interval_at(pattern, &mut pos, extended);
+                    last.repeat(&mut result, &interval);
+                }
+                b'(' | b')' => {
+                    part = if c == b'(' { Part::Open } else { Part::Close };
+                    result.push(c);
+                }
+                _ => result.push(c),
+            }
             (false, false)
         } else {
             match c {
                 b'*' if expression_start => {
                     result.extend_from_slice(b"\\*");
+                    (false, false)
+                }
+                b'*' => {
+                    part = Part::Repetition;
+                    last.repeat(&mut result, b"*");
                     (false, false)
                 }
                 b'+' | b'?' | b'{' | b'}' | b'|' | b'(' | b')' => {
@@ -731,11 +761,78 @@ pub fn translate_posix(pattern: &[u8], syntax: gnu_regex::Syntax) -> Vec<u8> {
                 }
             }
         };
+        last.follow(part, before);
         expression_start = starts_expression;
         caret_here = anchors_caret;
     }
 
     result
+}
+
+/// What a step of `translate_posix` read, for the repetition that may follow.
+#[derive(Clone, Copy)]
+enum Part {
+    /// What a repetition repeats. An anchor or an alternation counts as one too: the
+    /// check of the expression has refused a repetition after it.
+    Atom,
+    Open,
+    Close,
+    Repetition,
+}
+
+/// What a repetition would repeat, by where it starts in the translation.
+#[derive(Default)]
+struct Repeatable {
+    start: Option<usize>,
+    /// Whether it has a repetition already.
+    repeated: bool,
+    /// Where the open groups start.
+    open: Vec<usize>,
+}
+
+impl Repeatable {
+    /// Adds the repetition `operator`, with what is repeated already in a group.
+    fn repeat(&mut self, result: &mut Vec<u8>, operator: &[u8]) {
+        if let Some(start) = self.start
+            && self.repeated
+        {
+            result.splice(start..start, *b"(?:");
+            result.push(b')');
+        }
+        self.repeated = self.start.is_some();
+        result.extend_from_slice(operator);
+    }
+
+    /// Notes a part that starts at `at`.
+    fn follow(&mut self, part: Part, at: usize) {
+        match part {
+            Part::Repetition => return,
+            Part::Atom => self.start = Some(at),
+            Part::Open => {
+                self.open.push(at);
+                self.start = None;
+            }
+            Part::Close => self.start = self.open.pop(),
+        }
+        self.repeated = false;
+    }
+}
+
+/// The interval whose brace is just before `pos`, as the engine writes one, and `pos` past
+/// it.
+fn interval_at(pattern: &[u8], pos: &mut usize, extended: bool) -> Vec<u8> {
+    let mut interval = vec![b'{'];
+    while let Some(&c) = pattern.get(*pos) {
+        *pos += 1;
+        if c == b'\\' && !extended {
+            continue;
+        }
+        interval.push(c);
+        if c == b'}' {
+            break;
+        }
+    }
+    interval
 }
 
 /// The engine's range of the characters that stand for bytes that are not UTF-8
@@ -3537,7 +3634,34 @@ mod tests {
 
     #[test]
     fn test_bre_brace_quantifier_translation() {
-        assert_eq!(bre_to_ere_string(r"\{1,4\}"), "{1,4}");
+        assert_eq!(bre_to_ere_string(r"a\{1,4\}"), "a{1,4}");
+        assert_eq!(bre_to_ere_string(r"\{1\}"), r"\{1}");
+    }
+
+    /// The engine reads `b+?` as lazy and `b*+` as possessive.
+    #[test]
+    fn a_repetition_of_a_repetition_is_grouped() {
+        for (pattern, translated) in [
+            ("ab+?c", "a(?:b+)?c"),
+            ("a*+a", "(?:a*)+a"),
+            ("a??", "(?:a?)?"),
+            ("a{2}?", "(?:a{2})?"),
+            ("a+?*", "(?:(?:a+)?)*"),
+            ("(ab)+?|[ab]{1,2}*", "(?:(ab)+)?|(?:[ab]{1,2})*"),
+            ("(a(b+?)*?)c+d?", "(a(?:((?:b+)?)*)?)c+d?"),
+            ("(?:a)", "(?:a)"),
+        ] {
+            let syntax = gnu_regex::Syntax {
+                extended: true,
+                utf8: true,
+                ..gnu_regex::Syntax::default()
+            };
+            let got = String::from_utf8(translate_posix(pattern.as_bytes(), syntax)).unwrap();
+            assert_eq!(got, translated, "{pattern}");
+        }
+        assert_eq!(bre_to_ere_string(r"b\+\?"), "(?:b+)?");
+        assert_eq!(bre_to_ere_string(r"b*\?"), "(?:b*)?");
+        assert_eq!(bre_to_ere_string(r"\(b\{2\}\)\{3\}\+"), "(?:(b{2}){3})+");
     }
 
     #[test]
