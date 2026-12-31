@@ -90,7 +90,7 @@ cash-test-harness = { workspace = true, features = ["insta"] }
 cash-win32 = { workspace = true, features = ["pseudo-console"] }
 # The console-window test starts cash in a console of its own, minimized, attaches to it
 # and types into it: a windowless console draws with no font.
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_System_Console",
     "Win32_System_Threading",
