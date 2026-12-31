@@ -125,10 +125,10 @@ default = []
 'coreutils.comm' = ["dep:uu_comm"]
 'coreutils.cp' = ["dep:cash-uutils"]
 'coreutils.csplit' = ["dep:uu_csplit"]
-'coreutils.cut' = ["dep:uu_cut"]
+'coreutils.cut' = ["dep:cash-uutils"]
 'coreutils.date' = ["dep:uu_date"]
 'coreutils.dd' = ["dep:uu_dd"]
-'coreutils.df' = ["dep:uu_df"]
+'coreutils.df' = ["dep:cash-uutils"]
 'coreutils.dir' = ["dep:uu_dir"]
 'coreutils.dircolors' = ["dep:uu_dircolors"]
 'coreutils.dirname' = ["dep:uu_dirname"]
@@ -154,7 +154,7 @@ default = []
 'coreutils.nl' = ["dep:uu_nl"]
 'coreutils.nproc' = ["dep:uu_nproc"]
 'coreutils.numfmt' = ["dep:uu_numfmt"]
-'coreutils.od' = ["dep:uu_od"]
+'coreutils.od' = ["dep:cash-uutils"]
 'coreutils.paste' = ["dep:cash-uutils"]
 'coreutils.pathchk' = ["dep:uu_pathchk"]
 'coreutils.pr' = ["dep:cash-uutils"]
@@ -219,10 +219,8 @@ uu_sha384sum = { version = "0.13.0", optional = true }
 uu_sha512sum = { version = "0.13.0", optional = true }
 uu_comm = { version = "0.13.0", optional = true }
 uu_csplit = { version = "0.13.0", optional = true }
-uu_cut = { version = "0.13.0", optional = true }
 uu_date = { version = "0.13.0", optional = true }
 uu_dd = { version = "0.13.0", optional = true }
-uu_df = { version = "0.13.0", optional = true }
 uu_dir = { version = "0.13.0", optional = true }
 uu_dircolors = { version = "0.13.0", optional = true }
 uu_dirname = { version = "0.13.0", optional = true }
@@ -244,7 +242,6 @@ uu_more = { version = "0.13.0", optional = true }
 uu_nl = { version = "0.13.0", optional = true }
 uu_nproc = { version = "0.13.0", optional = true }
 uu_numfmt = { version = "0.13.0", optional = true }
-uu_od = { version = "0.13.0", optional = true }
 uu_pathchk = { version = "0.13.0", optional = true }
 uu_printenv = { version = "0.13.0", optional = true }
 uu_printf = { version = "0.13.0", optional = true }

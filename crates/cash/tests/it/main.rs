@@ -109,6 +109,8 @@ mod dev_descriptors;
 // `/dev/tcp/HOST/PORT` and `/dev/udp/HOST/PORT` in redirections: a socket in the
 // descriptor table, both ways, and Bash's two lines when it cannot be opened.
 mod dev_sockets;
+// `df` with a drive that does not answer, and the place of `cut`'s and `od`'s errors.
+mod df_cut_od;
 // `diff` and `cmp`, uutils diffutils' behind GNU's interface, against GNU diffutils' output.
 mod diff_builtin;
 mod directory_stack;

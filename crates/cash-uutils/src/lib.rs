@@ -2,7 +2,8 @@
 // for their copyright and licence, see the LICENSE file beside this crate's manifest.
 
 //! `cat`, `cp`, `head`, `ln`, `mkdir`, `mv`, `paste`, `pr`, `ptx`, `rm`, `rmdir`, `shred`,
-//! `shuf`, `sort`, `split`, `tac`, `tail`, `tee`, `touch` and `uniq`, taken from uutils coreutils 0.12.0
+//! `shuf`, `sort`, `split`, `tac`, `tail`, `tee`, `touch` and `uniq`, taken from uutils coreutils 0.12.0,
+//! and `cut`, `df` and `od`, taken from 0.13.0,
 //! and made cash's own: what changed on the way in is in this crate's `README.md`. cash runs
 //! each through its `uumain`, as it runs the uutils tools it bundles unchanged.
 
@@ -47,12 +48,18 @@ mod messages;
 /// was (`sort (uutils coreutils) 1.19.0`).
 pub(crate) const UUTILS_VERSION: &str = "(uutils coreutils) 0.12.0";
 
+/// The same for `cut`, `df` and `od`, which came from a later release.
+pub(crate) const UUTILS_VERSION_0_13: &str = "(uutils coreutils) 0.13.0";
+
 pub mod cat;
 pub mod cp;
+pub mod cut;
+pub mod df;
 pub mod head;
 pub mod ln;
 pub mod mkdir;
 pub mod mv;
+pub mod od;
 pub mod paste;
 pub mod pr;
 pub mod ptx;

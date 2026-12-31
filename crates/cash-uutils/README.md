@@ -5,11 +5,13 @@
 [uutils coreutils](https://github.com/uutils/coreutils) 0.12.0 (`uu_cat`, `uu_cp`,
 `uu_head`, `uu_ln`, `uu_mkdir`, `uu_mv`, `uu_paste`, `uu_pr`, `uu_ptx`, `uu_rm`,
 `uu_rmdir`, `uu_shred`, `uu_shuf`, `uu_sort`, `uu_split`, `uu_tac`, `uu_tail`,
-`uu_tee`, `uu_touch`, `uu_uniq`), © the uutils developers, under the MIT License (`LICENSE`), and
+`uu_tee`, `uu_touch`, `uu_uniq`), and `cut`, `df` and `od`, taken from 0.13.0 (`uu_cut`,
+`uu_df`, `uu_od`), © the uutils developers, under the MIT License (`LICENSE`), and
 made cash's own: `rm`, `sort`, `tee`, `uniq` and `shuf` on 2026-10-10, `head` and `tail`
 on 2026-10-17, eleven more on 2026-10-18 to say their errors in GNU's words, and
 `split` on 2026-10-19 for `--filter` on Windows, and `touch` on 2026-10-21 to go on past
-an operand it cannot touch. Until
+an operand it cannot touch, and `cut`, `df` and `od` on 2026-12-31, for their errors' place
+and for a drive that does not answer. Until
 then the first five were carried in `vendor/uutils` as patched copies, and the rest
 were used from crates.io as published, as the other uutils tools cash bundles still
 are.
@@ -30,7 +32,8 @@ as it registers the uutils tools it uses unchanged.
   descriptor counts, permissions and single-threaded path, `head`'s and `tail`'s
   splicing, `tail`'s non-blocking FIFO open and its watch of a file's directory on Linux,
   `cp`'s copy-on-write for Linux and macOS, SELinux and SMACK, `mv`'s hard-link
-  tracking, `mkdir`'s umask and modes, `cat`'s raw writes),
+  tracking, `mkdir`'s umask and modes, `cat`'s raw writes, `od`'s raw reads and seeks,
+  `df`'s mount table and inode counts of Unix),
   with the tests of it, and so are the binaries' `main.rs` files. `sort` always had
   uucore's `i18n-collator`; its feature switch went, the collator kept. `tail`'s one
   rstest table is a loop over the same cases.
@@ -103,7 +106,7 @@ as it registers the uutils tools it uses unchanged.
   a uutils release there never was. Since 2026-12-21 the bundled tools are 0.13.0 and
   say so, and this crate builds on uucore 0.13 with the 0.13.0 fixes the user picked
   (`upstreams.toml`); its tools still say 0.12.0, as the rest of 0.13.0's changes to
-  them are not in.
+  them are not in. `cut`, `df` and `od` were taken from 0.13.0 and say 0.13.0.
 - **`rm -i` asks in GNU's words** (2026-10-18, found writing rm's man page): `remove
   regular file 'a.txt'?`, as GNU's `rm` asks and the prompts beside it did; uutils
   asked `remove file`. Marked `// cash:`.
@@ -142,6 +145,23 @@ as it registers the uutils tools it uses unchanged.
   one whose times could not be read, as a name Windows refuses (`touch x 'a"b' y`),
   ended the run with its error and `y` was never made. Each is said and the rest are
   touched, status 1. Marked `// cash:`.
+- **`cut` and `od` say an error where it belongs among their output** (2026-12-31), as
+  GNU's do, which write out what they have before each error: `cut -c1-3 a nosuch b 2>&1`
+  gave the error first, as the output was still in `cut`'s buffer. `cut` flushes it when
+  there is an error to say, and at no other time. `od` reads its files as one stream,
+  some kilobytes ahead of the rows it prints, so its reader keeps an error with the
+  number of bytes before it (`ReadErrors`), and the printing side says it once the full
+  rows of those bytes are out; the bytes of a row not full yet come after it, as in
+  GNU's. Marked `// cash:`.
+- **`df` waits for no drive that does not answer** (2026-12-31): uucore's `fsext` asked
+  every drive in turn, also for `df FILE`, and one with a damaged disk in it took
+  minutes. `df` uses `cash_win32::volumes` in its place: the list of drives comes from
+  calls that read no disk, `df FILE` asks the drive of FILE alone, and `df` asks all at
+  once and waits two seconds, then names the late ones, lists the rest and exits 1. A
+  removable drive, a disc's and one of unknown type is asked by a process of its own,
+  this exe as `df` again, as Windows does not end a process with a thread in such a
+  driver. `CASH_DF_DRIVES` stands in for the machine's drives in the tests. Marked
+  `// cash:`.
 - **Style.** The workspace's style lints that uutils was not written to are allowed in
   `src/lib.rs`, as for `cash-sed`; the lints for code that can panic apply in full:
   each unwrap and slice the copied code had is rewritten, or says why it cannot fail

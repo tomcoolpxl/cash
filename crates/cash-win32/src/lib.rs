@@ -108,6 +108,8 @@ pub mod unix;
 pub mod userpath;
 #[cfg(any(test, feature = "pseudo-console"))]
 pub mod vtscreen;
+// The file systems `df` lists, asked so that one in trouble holds up no other.
+pub mod volumes;
 pub mod wide;
 // Letting another account onto this desktop for `sudo -u USER` with a windowed program.
 pub mod winstation;

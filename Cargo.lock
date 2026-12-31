@@ -681,10 +681,8 @@ dependencies = [
  "uu_cksum",
  "uu_comm",
  "uu_csplit",
- "uu_cut",
  "uu_date",
  "uu_dd",
- "uu_df",
  "uu_dir",
  "uu_dircolors",
  "uu_dirname",
@@ -707,7 +705,6 @@ dependencies = [
  "uu_nl",
  "uu_nproc",
  "uu_numfmt",
- "uu_od",
  "uu_pathchk",
  "uu_printenv",
  "uu_printf",
@@ -950,11 +947,13 @@ name = "cash-uutils"
 version = "2.9.0"
 dependencies = [
  "bigdecimal",
+ "bstr",
  "cash-win32",
  "clap",
  "ctrlc",
  "fluent",
  "foldhash",
+ "half",
  "indicatif",
  "itertools 0.16.0",
  "itoa",
@@ -975,6 +974,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "unic-langid",
+ "unicode-width 0.2.3",
  "uucore",
  "walkdir",
  "windows-sys 0.61.2",
@@ -5050,19 +5050,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "uu_cut"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17bc307e4e3aaed4fe898ebe6fff3380d2557943312c014fc60d05bad498c126"
-dependencies = [
- "bstr",
- "clap",
- "fluent",
- "memchr",
- "uucore",
-]
-
-[[package]]
 name = "uu_date"
 version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5095,20 +5082,6 @@ dependencies = [
  "num-integer",
  "rustix",
  "thiserror",
- "uucore",
-]
-
-[[package]]
-name = "uu_df"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95ca62fd853eff12df70e7226b98204ba131f995fda410529bf979c683317e08"
-dependencies = [
- "clap",
- "fluent",
- "rustix",
- "thiserror",
- "unicode-width 0.2.3",
  "uucore",
 ]
 
@@ -5390,20 +5363,6 @@ dependencies = [
  "fluent",
  "memchr",
  "thiserror",
- "uucore",
-]
-
-[[package]]
-name = "uu_od"
-version = "0.13.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e218ea5ba3674ec4eeec78989fba7ed2dba4e9f071bc85b0686790981f1b3ec8"
-dependencies = [
- "clap",
- "fluent",
- "half",
- "libc",
- "rustix",
  "uucore",
 ]
 

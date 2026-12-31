@@ -1,0 +1,208 @@
+// This file is part of the uutils coreutils package.
+//
+// For the full copyright and license information, please view the LICENSE
+// file that was distributed with this source code.
+
+// spell-checker:ignore itotal iused iavail ipcent pcent squashfs
+
+use crate::df::{OPT_INODES, OPT_OUTPUT, OPT_PRINT_TYPE};
+use clap::{ArgMatches, parser::ValueSource};
+use uucore::display::Quotable;
+
+/// The columns in the output table produced by `df`.
+///
+/// The [`Row`] struct has a field corresponding to each of the
+/// variants of this enumeration.
+///
+/// [`Row`]: crate::df::table::Row
+#[derive(PartialEq, Copy, Clone)]
+pub(crate) enum Column {
+    /// The source of the mount point, usually a device.
+    Source,
+
+    /// Total number of blocks.
+    Size,
+
+    /// Number of used blocks.
+    Used,
+
+    /// Number of available blocks.
+    Avail,
+
+    /// Percentage of blocks used out of total number of blocks.
+    Pcent,
+
+    /// The mount point.
+    Target,
+
+    /// Total number of inodes.
+    Itotal,
+
+    /// Number of used inodes.
+    Iused,
+
+    /// Number of available inodes.
+    Iavail,
+
+    /// Percentage of inodes used out of total number of inodes.
+    Ipcent,
+
+    /// The filename given as a command-line argument.
+    File,
+
+    /// The filesystem type, like "ext4" or "squashfs".
+    Fstype,
+}
+
+/// An error while defining which columns to display in the output table.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum ColumnError {
+    /// If a column appears more than once in the `--output` argument.
+    #[error("{}", .0.quote())]
+    MultipleColumns(String),
+}
+
+impl Column {
+    /// Convert from command-line arguments to sequence of columns.
+    ///
+    /// The set of columns that will appear in the output table can be
+    /// specified by command-line arguments. This function converts
+    /// those arguments to a [`Vec<Column>`].
+    ///
+    /// # Errors
+    ///
+    /// This function returns an error if a column is specified more
+    /// than once in the command-line argument.
+    pub(crate) fn from_matches(matches: &ArgMatches) -> Result<Vec<Self>, ColumnError> {
+        match (
+            matches.get_flag(OPT_PRINT_TYPE),
+            matches.get_flag(OPT_INODES),
+            matches.value_source(OPT_OUTPUT) == Some(ValueSource::CommandLine),
+        ) {
+            (false, false, false) => Ok(vec![
+                Self::Source,
+                Self::Size,
+                Self::Used,
+                Self::Avail,
+                Self::Pcent,
+                Self::Target,
+            ]),
+            (false, false, true) => {
+                let names = matches
+                    .get_many::<String>(OPT_OUTPUT)
+                    .unwrap_or_default()
+                    .map(String::as_str);
+                let mut seen: Vec<&str> = vec![];
+                let mut columns = vec![];
+                for name in names {
+                    if seen.contains(&name) {
+                        return Err(ColumnError::MultipleColumns(name.to_string()));
+                    }
+                    seen.push(name);
+                    // The command-line argument parsing library has
+                    // ensured each comma-separated string is a valid
+                    // column label.
+                    columns.extend(Self::parse(name));
+                }
+                Ok(columns)
+            }
+            (false, true, false) => Ok(vec![
+                Self::Source,
+                Self::Itotal,
+                Self::Iused,
+                Self::Iavail,
+                Self::Ipcent,
+                Self::Target,
+            ]),
+            (true, false, false) => Ok(vec![
+                Self::Source,
+                Self::Fstype,
+                Self::Size,
+                Self::Used,
+                Self::Avail,
+                Self::Pcent,
+                Self::Target,
+            ]),
+            (true, true, false) => Ok(vec![
+                Self::Source,
+                Self::Fstype,
+                Self::Itotal,
+                Self::Iused,
+                Self::Iavail,
+                Self::Ipcent,
+                Self::Target,
+            ]),
+            // The command-line arguments -T and -i are each mutually
+            // exclusive with --output, so the command-line argument
+            // parser should reject those combinations before we get
+            // to this point in the code.
+            _ => unreachable!(),
+        }
+    }
+
+    /// Convert a column name to the corresponding enumeration variant.
+    ///
+    /// There are twelve valid column names, one for each variant:
+    ///
+    /// - "source"
+    /// - "fstype"
+    /// - "itotal"
+    /// - "iused"
+    /// - "iavail"
+    /// - "ipcent"
+    /// - "size"
+    /// - "used"
+    /// - "avail"
+    /// - "pcent"
+    /// - "file"
+    /// - "target"
+    ///
+    /// # Errors
+    ///
+    /// If the string `s` is not one of the valid column names.
+    fn parse(s: &str) -> Option<Self> {
+        match s {
+            "source" => Some(Self::Source),
+            "fstype" => Some(Self::Fstype),
+            "itotal" => Some(Self::Itotal),
+            "iused" => Some(Self::Iused),
+            "iavail" => Some(Self::Iavail),
+            "ipcent" => Some(Self::Ipcent),
+            "size" => Some(Self::Size),
+            "used" => Some(Self::Used),
+            "avail" => Some(Self::Avail),
+            "pcent" => Some(Self::Pcent),
+            "file" => Some(Self::File),
+            "target" => Some(Self::Target),
+            _ => None,
+        }
+    }
+
+    /// Return the alignment of the specified column.
+    pub(crate) fn alignment(self) -> Alignment {
+        match self {
+            Self::Source | Self::Target | Self::File | Self::Fstype => Alignment::Left,
+            _ => Alignment::Right,
+        }
+    }
+
+    /// Return the minimum width of the specified column.
+    pub(crate) fn min_width(self) -> usize {
+        match self {
+            // 14 = length of "Filesystem" plus 4 spaces
+            Self::Source => 14,
+            Self::Used | Self::Size => 5,
+            // the shortest headers have a length of 4 chars so we use that as the minimum width
+            _ => 4,
+        }
+    }
+}
+
+/// A column's alignment.
+///
+/// We define our own `Alignment` enum instead of using `std::fmt::Alignment` because df doesn't
+/// have centered columns and hence a `Center` variant is not needed.
+pub(crate) enum Alignment {
+    Left,
+    Right,
+}

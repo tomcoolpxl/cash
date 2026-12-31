@@ -41,6 +41,10 @@ use std::ffi::OsString;
 use cash_uutils::cat as uu_cat;
 #[cfg(feature = "coreutils.cp")]
 use cash_uutils::cp as uu_cp;
+#[cfg(feature = "coreutils.cut")]
+use cash_uutils::cut as uu_cut;
+#[cfg(feature = "coreutils.df")]
+use cash_uutils::df as uu_df;
 #[cfg(feature = "coreutils.head")]
 use cash_uutils::head as uu_head;
 #[cfg(feature = "coreutils.ln")]
@@ -49,6 +53,8 @@ use cash_uutils::ln as uu_ln;
 use cash_uutils::mkdir as uu_mkdir;
 #[cfg(feature = "coreutils.mv")]
 use cash_uutils::mv as uu_mv;
+#[cfg(feature = "coreutils.od")]
+use cash_uutils::od as uu_od;
 #[cfg(feature = "coreutils.paste")]
 use cash_uutils::paste as uu_paste;
 #[cfg(feature = "coreutils.pr")]

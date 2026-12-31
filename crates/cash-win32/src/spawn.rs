@@ -337,6 +337,53 @@ pub fn in_any_job() -> bool {
 /// of cash's, among them a pipe cash's own output goes to, which then stays open for as
 /// long as the detached program runs. The handle list names `NUL` alone.
 pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) -> io::Result<u32> {
+    start_detached(command_line, cwd, env, None, true)
+}
+
+/// Starts a process as [`spawn_detached`] does, with its standard output a pipe whose
+/// reading end is returned: for a helper whose answer may never come (`crate::volumes`).
+///
+/// The pipe's writing end is the one other handle it gets, and its alone, so the reader
+/// comes to the end when the process has ended. The caller reads on a thread it can leave
+/// behind; one waiting in the read holds up nothing when the caller exits.
+///
+/// In a job that lets nothing out the process is started in the job instead. A tool the
+/// shell started is in one (`crate::job::JobConfig::job`). That is no worse for the
+/// caller: the shell waits for the process it started, not for the job, and ending a job,
+/// or closing it, does not wait for its processes to be gone.
+///
+/// # Errors
+///
+/// The pipe could not be made, or the process not started.
+pub fn spawn_detached_answering(
+    command_line: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+) -> io::Result<io::PipeReader> {
+    let (reader, writer) = io::pipe()?;
+    // Held while there is an inheritable copy, which any other start would hand on.
+    let lock = STARTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let output = inheritable_copy(writer.as_raw_handle())?;
+    let started = match start_detached(command_line, cwd, env, Some(&output), true) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            start_detached(command_line, cwd, env, Some(&output), false)
+        }
+        started => started,
+    };
+    drop(output);
+    drop(lock);
+    started.map(|_| reader)
+}
+
+/// [`spawn_detached`], with `output`, an inheritable handle, as the standard output if
+/// given, and out of cash's job only if `breakaway`.
+fn start_detached(
+    command_line: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+    output: Option<&OwnedHandle>,
+    breakaway: bool,
+) -> io::Result<u32> {
     use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
     use windows_sys::Win32::System::Threading::{
         CREATE_BREAKAWAY_FROM_JOB, CREATE_NO_WINDOW, DeleteProcThreadAttributeList,
@@ -349,7 +396,8 @@ pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) 
     let cwd = to_wide_nul(crate::path::process_directory(cwd)?);
     let environment = crate::env::environment_block(env);
 
-    // `NUL`, read and written, inheritable: the one handle the child gets.
+    // `NUL`, read and written, inheritable: the one handle the child gets beside
+    // `output`.
     let null = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
@@ -359,7 +407,10 @@ pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) 
     if unsafe { SetHandleInformation(null_handle, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    let inherited = [null_handle];
+    let output_handle = output.map_or(null_handle, |output| output.as_raw_handle());
+    // The list takes no handle twice.
+    let mut inherited = vec![null_handle];
+    inherited.extend(output.map(|output| output.as_raw_handle()));
 
     // A thread attribute list with one attribute, the handle list.
     let mut list_size: usize = 0;
@@ -378,7 +429,7 @@ pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) 
             0,
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
             inherited.as_ptr().cast(),
-            size_of_val(&inherited),
+            size_of_val(inherited.as_slice()),
             std::ptr::null_mut(),
             std::ptr::null(),
         )
@@ -399,7 +450,7 @@ pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) 
     startup.StartupInfo.cb = u32::try_from(size_of::<STARTUPINFOEXW>()).unwrap_or(u32::MAX);
     startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdInput = null_handle;
-    startup.StartupInfo.hStdOutput = null_handle;
+    startup.StartupInfo.hStdOutput = output_handle;
     startup.StartupInfo.hStdError = null_handle;
     startup.lpAttributeList = list;
 
@@ -417,9 +468,12 @@ pub fn spawn_detached(command_line: &str, cwd: &Path, env: &[(String, String)]) 
             command.as_mut_ptr(),
             std::ptr::null(),
             std::ptr::null(),
-            TRUE, // only what the handle list names: `NUL`
-            CREATE_BREAKAWAY_FROM_JOB
-                | CREATE_NO_WINDOW
+            TRUE, // only what the handle list names
+            if breakaway {
+                CREATE_BREAKAWAY_FROM_JOB
+            } else {
+                0
+            } | CREATE_NO_WINDOW
                 | CREATE_UNICODE_ENVIRONMENT
                 | EXTENDED_STARTUPINFO_PRESENT,
             environment.as_ptr().cast(),

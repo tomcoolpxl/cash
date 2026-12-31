@@ -1,6 +1,6 @@
 [package]
 name = "cash-uutils"
-description = "cat, cp, head, ln, mkdir, mv, paste, pr, ptx, rm, rmdir, shred, shuf, sort, tac, tail, tee, touch and uniq for cash, taken from uutils coreutils and made its own"
+description = "cat, cp, cut, df, head, ln, mkdir, mv, od, paste, pr, ptx, rm, rmdir, shred, shuf, sort, tac, tail, tee, touch and uniq for cash, taken from uutils coreutils and made its own"
 version.workspace = true
 authors.workspace = true
 categories.workspace = true
@@ -26,6 +26,7 @@ uucore = { workspace = true, features = [
     "parser",
     "parser-size",
     "quoting-style",
+    "ranges",
     "signals",
     "version-cmp",
     "i18n-decimal",
@@ -62,7 +63,13 @@ windows-sys = { version = "0.61", default-features = false, features = [
     "Win32_Security",
     "Win32_Storage_FileSystem",
 ] }
-# sort, head and tail
+# cut
+bstr = "1.13.1"
+# od
+half = "2.7.1"
+# df
+unicode-width = { workspace = true }
+# sort, head, tail and cut
 memchr = "2.7.2"
 # rm
 indicatif = "0.18.0"

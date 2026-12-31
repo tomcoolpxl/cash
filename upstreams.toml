@@ -59,6 +59,7 @@ version = "0.12.0"
 # output (22d61c385) and a key's own `r` (cba889357); split's short writes (ba2cd75b0).
 # The same day the bundled uu_* crates and uucore moved to 0.13.0 together, and this
 # copy builds on uucore 0.13 (`uio_error!` and `SHELL_ESCAPE_QUOTE` gone upstream).
+# 2026-12-31: cut, df and od were taken from 0.13.0 itself, not from 0.12.0.
 reviewed = "0.13.0"
 
 [[upstream]]
@@ -73,7 +74,7 @@ revision = "7aa5409c2ed723c7b9768ef4cd10f4176cf78f45"
 # 2026-12-21, to 6671f1b6: the user's picks, each against GNU in the oracle scripts
 # (CASH-PATCHES.md): cmp's skips, -n, -s and -l widths, diff -r loops, diff -e endings,
 # the --tabsize limit. -i, -I, the largest context, deletions first and the option
-# forms were as GNU has them already; -D/--ifdef is in TODO.md.
+# forms were as GNU has them already; -D/--ifdef is cash's own (2026-12-31).
 reviewed = "6671f1b6fcd04b804340b5d8429b3076d1712dd6"
 
 [[upstream]]
